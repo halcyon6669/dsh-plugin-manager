@@ -435,6 +435,32 @@ const fetchStub = async (url) => {
       assert.ok(/offline-market/.test(selfEnable.payload.error));
     });
 
+    // --- POST /delete-file ---
+    virtualFiles['/dir/remote-plugin-3.3.0.tgz'] = makeTgz({ name: 'remote-plugin', version: '3.3.0' });
+    const deleted = await req('POST', '/plugins/offline-market/api/delete-file', { name: 'remote-plugin' });
+    ok('delete-file removes the recorded tgz and clears files pointer', () => {
+      assert.strictEqual(deleted.payload.ok, true);
+      assert.ok(!virtualFiles['/dir/remote-plugin-3.3.0.tgz'], 'file gone');
+      assert.ok(deleted.payload.deleted.includes('/dir/remote-plugin-3.3.0.tgz'));
+      const state = JSON.parse(virtualFiles['/dir/.dsh-offline-market.json'].toString('utf8'));
+      assert.ok(!state.files['remote-plugin']);
+    });
+    ok('delete-file keeps the remembered source URL', () => {
+      const state = JSON.parse(virtualFiles['/dir/.dsh-offline-market.json'].toString('utf8'));
+      assert.strictEqual(state.sources['remote-plugin'], 'http://example.test/remote-plugin-3.2.1.tgz');
+    });
+    const noFile = await req('POST', '/plugins/offline-market/api/delete-file', { name: 'just-installed' });
+    ok('delete-file with no local file -> 400', () => {
+      assert.strictEqual(noFile.status, 400);
+      assert.ok(/没有本地/.test(noFile.payload.error));
+    });
+    virtualFiles['/dir/demo-0.9.0.tgz'] = makeTgz({ name: 'demo-plugin', version: '0.9.0' });
+    const scoped = await req('POST', '/plugins/offline-market/api/delete-file', { name: 'demo-plugin' });
+    ok('delete-file removes every tgz of that package and nothing else', () => {
+      assert.ok(!virtualFiles['/dir/demo-0.9.0.tgz']);
+      assert.ok(virtualFiles['/dir/other-2.0.0.tgz'], 'unrelated tgz survives');
+    });
+
     // -----------------------------------------------------------------------
     // CLIENT tests
     // -----------------------------------------------------------------------

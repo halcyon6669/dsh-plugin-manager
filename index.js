@@ -319,6 +319,27 @@ export function apply(ctx, config) {
     }
   }
 
+  // Delete every local tgz of one package. Shared with /batch (Task 7).
+  async function runDeleteFile(name) {
+    const dir = currentDir()
+    if (!dir) throw Object.assign(new Error('尚未配置 tgz 目录。'), { status: 400 })
+    const deleted = []
+    const known = readState(dir).files[name]
+    if (known) { try { unlinkSync(known); deleted.push(norm(known)) } catch { /* already gone */ } }
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isFile() || !/\.tgz$/i.test(entry.name)) continue
+      const file = join(dir, entry.name)
+      if (norm(file) === norm(known || '')) continue
+      let meta
+      try { meta = readTgzFile(file) } catch { continue }
+      if (meta.name !== name) continue
+      try { unlinkSync(file); deleted.push(norm(file)) } catch { /* ignore */ }
+    }
+    if (!deleted.length) throw Object.assign(new Error('没有本地 tgz 文件可删除。'), { status: 400 })
+    updateState(dir, (state) => { delete state.files[name] })
+    return { ok: true, name, deleted }
+  }
+
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: API_PREFIX,
@@ -533,6 +554,16 @@ export function apply(ctx, config) {
           return send(200, { name, ...(await runEnable(name, body.enabled)) })
         }
 
+        // Delete a package's local tgz files and clear its sidecar file pointer.
+        // sources/synced are intentionally left intact — deleting a file is not
+        // the same as forgetting where it came from.
+        if (route === '/delete-file' && method === 'POST') {
+          const body = await readJson(request)
+          const name = String(body.name || '').trim()
+          if (!name) return send(400, { ok: false, error: '缺少插件名称。' })
+          return send(200, await runDeleteFile(name))
+        }
+
         if (route === '/ignore' && method === 'POST') {
           const body = await readJson(request)
           const name = String(body.name || '').trim()
@@ -561,7 +592,8 @@ export function apply(ctx, config) {
 
         return send(404, { ok: false, error: 'unknown path ' + route })
       } catch (error) {
-        return send(500, { ok: false, error: String((error && error.message) || error) })
+        const status = (error && error.status) || 500
+        return send(status, { ok: false, error: String((error && error.message) || error) })
       }
     },
   }))
