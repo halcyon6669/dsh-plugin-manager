@@ -24,8 +24,11 @@ window.__ModuleLoader__.load({
 .om-btn{flex:none;padding:7px 12px;border:1px solid var(--dsw-alias-border-l3);border-radius:6px;background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-on-color);cursor:pointer;font:inherit;white-space:nowrap}
 .om-btn:hover{background:var(--dsw-alias-button-primary-hover)}
 .om-btn:disabled{opacity:.55;cursor:default}
-.om-btn-ghost{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
-.om-btn-ghost:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.om-btn-outline{background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
+.om-btn-outline:hover{background:var(--dsw-alias-bg-layer-2);opacity:.9}
+.om-btn-ghost{background:transparent;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
+.om-btn-ghost:hover{opacity:.9}
+.om-mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
 .om-btn-danger{color:var(--dsw-alias-state-error-primary)}
 .om-actions{display:flex;gap:8px;flex:none}
 .om-list{display:flex;flex-direction:column;gap:8px}
@@ -72,9 +75,16 @@ window.__ModuleLoader__.load({
       const [dirInput, setDirInput] = useState('')
       const [editingDir, setEditingDir] = useState(false)
       const [url, setUrl] = useState('')
+      const [registry, setRegistry] = useState('')
+      const [registryInput, setRegistryInput] = useState('')
+      const [editingRegistry, setEditingRegistry] = useState(false)
+      const [npmName, setNpmName] = useState('')
+      const [installingNpm, setInstallingNpm] = useState(false)
+      const [savingRegistry, setSavingRegistry] = useState(false)
       const [rows, setRows] = useState([])
       const [scanned, setScanned] = useState(0)
       const [skipped, setSkipped] = useState(0)
+      const [stats, setStats] = useState({ ms: 0, checked: 0, cached: 0 })
       const [loading, setLoading] = useState(true)
       const [savingDir, setSavingDir] = useState(false)
       const [installingUrl, setInstallingUrl] = useState(false)
@@ -83,19 +93,23 @@ window.__ModuleLoader__.load({
       const [msg, setMsg] = useState('')
       const [msgKind, setMsgKind] = useState('')
 
-      const refresh = useCallback(async () => {
+      const refresh = useCallback(async (force) => {
         setLoading(true)
         try {
           const [configResult, bundleResult] = await Promise.all([
             api('/config'),
-            api('/bundles'),
+            api('/bundles' + (force ? '?force=1' : '')),
           ])
           const nextDir = configResult.tgzDir || ''
           setDir(nextDir)
           if (!editingDir) setDirInput(nextDir)
+          const nextRegistry = configResult.registry || ''
+          setRegistry(nextRegistry)
+          if (!editingRegistry) setRegistryInput(nextRegistry)
           setRows(bundleResult.rows || [])
           setScanned(bundleResult.scanned || 0)
           setSkipped(bundleResult.skipped || 0)
+          setStats(bundleResult.stats || { ms: 0, checked: 0, cached: 0 })
           if (bundleResult.error) {
             setMsg(bundleResult.error)
             setMsgKind('err')
@@ -106,7 +120,7 @@ window.__ModuleLoader__.load({
         } finally {
           setLoading(false)
         }
-      }, [editingDir])
+      }, [editingDir, editingRegistry])
 
       useEffect(() => {
         ensureStyles()
@@ -131,7 +145,7 @@ window.__ModuleLoader__.load({
           setMsg('目录已保存，插件正在重启，请稍后刷新。')
           setMsgKind('ok')
           setEditingDir(false)
-          setTimeout(refresh, 1200)
+          setTimeout(() => refresh(), 1200)
         } catch (error) {
           setMsg(String((error && error.message) || error))
           setMsgKind('err')
@@ -143,7 +157,7 @@ window.__ModuleLoader__.load({
       const installFromUrl = useCallback(async () => {
         const spec = String(url || '').trim()
         if (!spec) {
-          setMsg('请先填写插件 URL 或包名。')
+          setMsg('请先填写远程 .tgz 直链。')
           setMsgKind('err')
           return
         }
@@ -169,6 +183,58 @@ window.__ModuleLoader__.load({
           setInstallingUrl(false)
         }
       }, [url, refresh])
+
+      const saveRegistry = useCallback(async () => {
+        const next = String(registryInput || '').trim()
+        setSavingRegistry(true)
+        setMsg('')
+        try {
+          await api('/config', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ registry: next }),
+          })
+          setMsg('npm 源已保存，插件正在重启，请稍后刷新。')
+          setMsgKind('ok')
+          setRegistry(next)
+          setEditingRegistry(false)
+          setTimeout(() => refresh(), 1200)
+        } catch (error) {
+          setMsg(String((error && error.message) || error))
+          setMsgKind('err')
+        } finally {
+          setSavingRegistry(false)
+        }
+      }, [registryInput, refresh])
+
+      const installFromNpm = useCallback(async () => {
+        const name = String(npmName || '').trim()
+        if (!name) {
+          setMsg('请先填写包名。')
+          setMsgKind('err')
+          return
+        }
+        setInstallingNpm(true)
+        setMsg('')
+        try {
+          const result = await api('/install-npm', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name: name, registry: registry, requestId: 'offline-market-npm-' + Date.now() }),
+          })
+          setMsg('已安装 ' + (result.spec || name) +
+            (result.registry ? '（源：' + result.registry + '）' : '（pnpm 默认源）') +
+            (result.application === 'restart-required' ? '（需重启生效）' : '') + '。')
+          setMsgKind('ok')
+          setNpmName('')
+          await refresh()
+        } catch (error) {
+          setMsg('安装失败：' + String((error && error.message) || error))
+          setMsgKind('err')
+        } finally {
+          setInstallingNpm(false)
+        }
+      }, [npmName, registry, refresh])
 
       // 从源更新：重新下载来源 URL 的最新包 → 安装 → 成功后删旧包。
       const runUpgrade = useCallback(async (row) => {
@@ -245,7 +311,7 @@ window.__ModuleLoader__.load({
         }
       }, [refresh])
 
-      const updateCount = rows.filter((r) => r.status === 'update' || r.status === 'source').length
+      const updateCount = rows.filter((r) => ['update', 'source', 'registry'].includes(r.status)).length
       const installCount = rows.filter((r) => r.status === 'install').length
       const keyword = query.trim().toLowerCase()
       const visibleRows = keyword
@@ -254,30 +320,60 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'om-wrap' },
         h('div', { className: 'om-head' },
-          h('div', null,
-            h('h2', { className: 'om-title' }, '离线更新 / 安装'),
-            h('p', { className: 'om-sub' }, '远程 tgz 先下载到本地再用本地路径安装 · 更新会重新下载来源包并安装、删除旧包')
-          ),
+          h('p', { className: 'om-sub' }, '远程 tgz 先下载到本地再用本地路径安装 · 更新会重新下载来源包并安装、删除旧包'),
           h('button', {
-            type: 'button', className: 'om-btn om-btn-ghost', onClick: refresh, disabled: loading,
+            type: 'button', className: 'om-btn om-btn-ghost', onClick: () => refresh(true), disabled: loading,
           }, '刷新')
         ),
 
         // URL install card
         h('div', { className: 'om-card' },
-          h('div', { className: 'om-card-title' }, '从 URL / 包名安装'),
+          h('div', { className: 'om-card-title' }, '从 URL 安装'),
           h('div', { className: 'om-rowline' },
             h('input', {
               className: 'om-input', value: url,
-              placeholder: '远程 .tgz 直链、Git 地址或 npm 包名',
+              placeholder: '只填远程 .tgz 直链',
               onChange: (event) => setUrl(event.target.value),
               onKeyDown: (event) => { if (event.key === 'Enter') installFromUrl() },
             }),
             h('button', {
-              type: 'button', className: 'om-btn', onClick: installFromUrl, disabled: installingUrl,
+              type: 'button', className: 'om-btn-outline', onClick: installFromUrl, disabled: installingUrl,
             }, installingUrl ? '安装中…' : '下载并安装')
           ),
           h('div', { className: 'om-sub' }, '远程 tgz 会先下载到下方 tgz 目录，再用本地路径安装（来源显示为本地）。来源 URL 会被记住，供「更新」使用。')
+        ),
+
+        // npm registry install card
+        h('div', { className: 'om-card' },
+          h('div', { className: 'om-card-title' }, '从 npm 源安装'),
+          h('div', { className: 'om-rowline' },
+            h('input', {
+              className: 'om-input om-mono', value: editingRegistry ? registryInput : registry,
+              placeholder: 'registry 地址（留空用 pnpm 默认源）',
+              readOnly: !editingRegistry,
+              onChange: (event) => setRegistryInput(event.target.value),
+              onKeyDown: (event) => { if (event.key === 'Enter' && editingRegistry) saveRegistry() },
+            }),
+            h('button', {
+              type: 'button', className: 'om-btn-outline',
+              onClick: editingRegistry ? saveRegistry : () => { setRegistryInput(registry); setEditingRegistry(true) },
+              disabled: savingRegistry,
+            }, editingRegistry ? (savingRegistry ? '保存中…' : '保存') : '更改')
+          ),
+          h('div', { className: 'om-rowline' },
+            h('input', {
+              className: 'om-input', value: npmName,
+              placeholder: '只填包名，例如 dsh-db-mcp',
+              onChange: (event) => setNpmName(event.target.value),
+              onKeyDown: (event) => { if (event.key === 'Enter') installFromNpm() },
+            }),
+            h('button', {
+              type: 'button', className: 'om-btn', onClick: installFromNpm, disabled: installingNpm,
+            }, installingNpm ? '安装中…' : '安装最新版')
+          ),
+          h('div', { className: 'om-sub' }, registry
+            ? '将从 ' + registry + ' 源安装该插件的最新版本。'
+            : '将从 pnpm 默认源安装该插件的最新版本。')
         ),
 
         // Directory card
@@ -285,7 +381,7 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'om-dir' },
               h('span', { className: 'om-dir-path', title: dir }, dir),
               h('button', {
-                type: 'button', className: 'om-btn om-btn-ghost',
+                type: 'button', className: 'om-btn-outline',
                 onClick: () => { setDirInput(dir); setEditingDir(true) },
               }, '更改')
             )
@@ -299,7 +395,7 @@ window.__ModuleLoader__.load({
                   onKeyDown: (event) => { if (event.key === 'Enter') saveDir() },
                 }),
                 dir ? h('button', {
-                  type: 'button', className: 'om-btn om-btn-ghost',
+                  type: 'button', className: 'om-btn-outline',
                   onClick: () => { setEditingDir(false); setDirInput(dir) },
                 }, '取消') : null,
                 h('button', {
@@ -314,13 +410,14 @@ window.__ModuleLoader__.load({
           h('div', { className: 'om-sub om-toolbar-stat' },
             '扫描 ' + scanned + ' 个 tgz' + (skipped ? '，跳过 ' + skipped + ' 个无效文件' : '') +
             ' · 可更新 ' + updateCount + ' · 可安装 ' + installCount +
+            (dir ? ' · 读取 ' + stats.ms + 'ms（检查 ' + stats.checked + ' 个 · 缓存命中 ' + stats.cached + '）' : '') +
             (keyword ? ' · 匹配 ' + visibleRows.length : '')
           ),
           h('input', {
             className: 'om-input om-search',
             value: query,
-            placeholder: '搜索插件名',
-            'aria-label': '搜索插件名',
+            placeholder: '按插件名称搜索',
+            'aria-label': '按插件名称搜索',
             onChange: (event) => setQuery(event.target.value),
             onKeyDown: (event) => { if (event.key === 'Escape') setQuery('') },
           })

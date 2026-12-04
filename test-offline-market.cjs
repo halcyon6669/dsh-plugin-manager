@@ -716,7 +716,7 @@ const fetchStub = async (url) => {
       assert.ok(!/\/update'/.test(clientSrc), 'no old /update endpoint');
     });
     ok('has URL install input, upgrade handler and status tags', () => {
-      assert.ok(/从 URL \/ 包名安装/.test(clientSrc));
+      assert.ok(/'从 URL 安装'/.test(clientSrc));
       assert.ok(/runUpgrade/.test(clientSrc));
       assert.ok(/om-tag-source/.test(clientSrc));
       assert.ok(/om-tag-update/.test(clientSrc));
@@ -747,13 +747,29 @@ const fetchStub = async (url) => {
     });
     ok('has a plugin-name search box that filters rows', () => {
       assert.ok(/const \[query, setQuery\] = useState\(''\)/.test(clientSrc), 'query state present');
-      assert.ok(/placeholder: '搜索插件名'/.test(clientSrc), 'search placeholder present');
+      assert.ok(/placeholder: '按插件名称搜索'/.test(clientSrc), 'search placeholder present');
       assert.ok(/const keyword = query\.trim\(\)\.toLowerCase\(\)/.test(clientSrc), 'keyword normalized');
       assert.ok(/rows\.filter\(\(r\) => String\(r\.name \|\| ''\)\.toLowerCase\(\)\.indexOf\(keyword\) !== -1\)/.test(clientSrc), 'filters by name');
       assert.ok(/visibleRows\.map\(\(row\)/.test(clientSrc), 'list renders filtered rows');
       assert.ok(/没有匹配/.test(clientSrc), 'empty-result message present');
       assert.ok(/· 匹配 ' \+ visibleRows\.length/.test(clientSrc), 'count reflects matches');
     });
+    ok('renders the three source areas with exact copy', () => {
+      assert.ok(/'从 URL 安装'/.test(clientSrc));
+      assert.ok(/'从 npm 源安装'/.test(clientSrc));
+      assert.ok(/只填远程 \.tgz 直链/.test(clientSrc));
+      assert.ok(/只填包名，例如 dsh-db-mcp/.test(clientSrc));
+      assert.ok(/远程 tgz 会先下载到下方 tgz 目录，再用本地路径安装（来源显示为本地）。来源 URL 会被记住，供「更新」使用。/.test(clientSrc));
+      assert.ok(/源安装该插件的最新版本。/.test(clientSrc));
+    });
+    ok('top line replaces the big title', () => {
+      assert.ok(/远程 tgz 先下载到本地再用本地路径安装 · 更新会重新下载来源包并安装、删除旧包/.test(clientSrc));
+      assert.ok(!/className: 'om-title'/.test(clientSrc), 'big title removed');
+    });
+    ok('stats line reports ms, checked and cached', () => {
+      assert.ok(/读取 ' \+ stats\.ms \+ 'ms（检查 ' \+ stats\.checked \+ ' 个 · 缓存命中 ' \+ stats\.cached \+ '）/.test(clientSrc));
+    });
+    ok('npm install posts to /install-npm', () => assert.ok(/'\/install-npm'/.test(clientSrc)));
     ok('client.js syntax valid', () => { new Function(clientSrc.replace(/^window\.__ModuleLoader__\.load\(/, 'return (').replace(/\}\);\s*$/, '};')); });
 
     console.log('\n' + passed + ' passed, ' + failed + ' failed');
