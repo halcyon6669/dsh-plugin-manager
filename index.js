@@ -305,6 +305,20 @@ export function apply(ctx, config) {
     })
   }
 
+  // Enable/disable one installed bundle from its row. Shared with /batch (Task 7).
+  async function runEnable(name, enabled) {
+    const result = await ctx.pluginManager.setBundleEnabled(name, enabled)
+    const failed = !result || result.application === 'failed' || result.application === 'cancelled'
+    const err = result && result.error
+    const detail = err && (err.diagnostic || err.message || err.code)
+    return {
+      ok: !failed,
+      application: result && result.application,
+      enabled: typeof (result && result.enabled) === 'boolean' ? result.enabled : enabled,
+      error: failed ? String(detail || '启用/禁用过程出错，请检查 DSH 日志。') : undefined,
+    }
+  }
+
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: API_PREFIX,
@@ -503,6 +517,20 @@ export function apply(ctx, config) {
             await recordSynced(name, downloaded.version)
           }
           return send(200, { ...payload, downloaded, deleted, fromVersion: currentVersion })
+        }
+
+        // Per-row enable/disable. Self-protection: never let this plugin turn itself off.
+        if (route === '/enable' && method === 'POST') {
+          const body = await readJson(request)
+          const name = String(body.name || '').trim()
+          if (!name) return send(400, { ok: false, error: '缺少插件名称。' })
+          if (typeof body.enabled !== 'boolean') {
+            return send(400, { ok: false, error: 'enabled 必须是布尔值。' })
+          }
+          if (name === 'dsh-offline-market') {
+            return send(400, { ok: false, error: '不能在本插件自己的页面里启用或禁用 dsh-offline-market。' })
+          }
+          return send(200, { name, ...(await runEnable(name, body.enabled)) })
         }
 
         if (route === '/ignore' && method === 'POST') {

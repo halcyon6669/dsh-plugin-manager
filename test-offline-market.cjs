@@ -410,6 +410,31 @@ const fetchStub = async (url) => {
       assert.strictEqual(row.ignored, false);
     });
 
+    // --- POST /enable ---
+    ctx.pluginManager.setBundleEnabled = async (name, enabled) => {
+      ctx.lastEnable = { name, enabled };
+      return { application: 'applied', changed: true, stage: 'enable', target: name, enabled };
+    };
+    const disabled = await req('POST', '/plugins/offline-market/api/enable', { name: 'demo-plugin', enabled: false });
+    ok('POST /enable forwards enabled=false to setBundleEnabled', () => {
+      assert.strictEqual(disabled.payload.ok, true);
+      assert.strictEqual(ctx.lastEnable.name, 'demo-plugin');
+      assert.strictEqual(ctx.lastEnable.enabled, false);
+      assert.strictEqual(disabled.payload.enabled, false);
+    });
+    const reEnabled = await req('POST', '/plugins/offline-market/api/enable', { name: 'demo-plugin', enabled: true });
+    ok('POST /enable forwards enabled=true', () => {
+      assert.strictEqual(ctx.lastEnable.enabled, true);
+      assert.strictEqual(reEnabled.payload.enabled, true);
+    });
+    const badEnable = await req('POST', '/plugins/offline-market/api/enable', { name: 'demo-plugin' });
+    ok('POST /enable without boolean enabled -> 400', () => assert.strictEqual(badEnable.status, 400));
+    const selfEnable = await req('POST', '/plugins/offline-market/api/enable', { name: 'dsh-offline-market', enabled: false });
+    ok('refuses to disable itself', () => {
+      assert.strictEqual(selfEnable.status, 400);
+      assert.ok(/offline-market/.test(selfEnable.payload.error));
+    });
+
     // -----------------------------------------------------------------------
     // CLIENT tests
     // -----------------------------------------------------------------------
