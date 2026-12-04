@@ -279,6 +279,7 @@ async function collectBundles(ctx, config, options) {
 
 export function apply(ctx, config) {
   const currentDir = () => String((config && config.tgzDir) || '').trim()
+  const currentRegistry = () => String((config && config.registry) || '').trim() || null
 
   async function recordSource(name, url) {
     if (!name) return
@@ -335,16 +336,28 @@ export function apply(ctx, config) {
         }
         if (route === '/config' && method === 'GET') {
           const dir = currentDir()
-          return send(200, { ok: true, tgzDir: dir, sources: readState(dir).sources })
+          return send(200, {
+            ok: true, tgzDir: dir,
+            registry: String((config && config.registry) || ''),
+            sources: readState(dir).sources,
+          })
         }
         if (route === '/config' && method === 'POST') {
           const body = await readJson(request)
-          const next = String(body.tgzDir || '').trim()
+          const patch = {}
+          if (body.tgzDir !== undefined) patch.tgzDir = String(body.tgzDir || '').trim()
+          if (body.registry !== undefined) patch.registry = String(body.registry || '').trim()
+          if (!Object.keys(patch).length) return send(400, { ok: false, error: '没有要保存的设置。' })
           const editor = ctx.get('configEditor')
           const entry = ctx.fiber && ctx.fiber.entry
           if (!editor || !entry) throw new Error('configEditor is not available')
-          await editor.edit(entry, (current) => ({ ...(current || {}), tgzDir: next }))
-          return send(200, { ok: true, tgzDir: next, restarting: true })
+          await editor.edit(entry, (current) => ({ ...(current || {}), ...patch }))
+          return send(200, {
+            ok: true,
+            tgzDir: currentDir(),
+            registry: String((config && config.registry) || ''),
+            restarting: true,
+          })
         }
 
         // Install from a local tgz file ("安装"/"更新" rows).
@@ -398,6 +411,17 @@ export function apply(ctx, config) {
             await recordSynced(downloaded.name, downloaded.version || payload.version)
           }
           return send(200, { ...payload, spec, downloaded })
+        }
+
+        // Install an npm package by bare name against the configured registry.
+        if (route === '/install-npm' && method === 'POST') {
+          const body = await readJson(request)
+          const name = String(body.name || '').trim()
+          if (!name) return send(400, { ok: false, error: '请填写包名。' })
+          const requestId = body.requestId || 'offline-market-npm-' + Date.now()
+          const registry = body.registry ? String(body.registry).trim() : currentRegistry()
+          const payload = installPayload(await ctx.pluginManager.installBundle(name, { enabled: true, requestId, registry }))
+          return send(200, { ...payload, spec: name, registry })
         }
 
         // Update a package from its remembered source URL: re-download the newest

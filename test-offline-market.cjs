@@ -127,13 +127,18 @@ const fetchStub = async (url) => {
           return { application: 'applied', changed: true, version: '1.1.0' };
         },
       },
-      configEditor: { edit: async () => { ctx.editorCalled = true; } },
+      configEditor: { edit: async (entry, mutate) => {
+        ctx.editorCalled = true;
+        const next = mutate(config);
+        // Keep the legacy /config test config-stable; registry-persistence test writes back.
+        if (next.registry !== undefined) Object.assign(config, { registry: next.registry });
+      } },
       fiber: { entry: {} },
       get: (name) => ctx[name],
       effect: (fn) => fn(),
       webServer: { register: ({ path, handler }) => { routes[path] = handler; return () => {}; } },
     };
-    const config = { tgzDir: '/dir' };
+    const config = { tgzDir: '/dir', registry: '' };
     hostMod.apply(ctx, config);
     const handler = routes['/plugins/offline-market/api'];
     ok('registers webServer prefix route', () => assert.ok(handler, 'route registered'));
@@ -220,6 +225,40 @@ const fetchStub = async (url) => {
       assert.strictEqual(setCfg.payload.ok, true);
       assert.ok(ctx.editorCalled);
     });
+
+    // --- registry config ---
+    const cfgReg = await req('GET', '/plugins/offline-market/api/config');
+    ok('GET /config exposes registry unchanged across tgzDir edit', () => {
+      assert.strictEqual(typeof cfgReg.payload.registry, 'string');
+      assert.strictEqual(cfgReg.payload.registry, '');
+      assert.strictEqual(cfgReg.payload.tgzDir, '/dir');
+    });
+    const setReg = await req('POST', '/plugins/offline-market/api/config', { registry: 'https://npm.example.test/' });
+    ok('POST /config persists registry and keeps tgzDir', () => {
+      assert.strictEqual(setReg.payload.ok, true);
+      assert.strictEqual(setReg.payload.registry, 'https://npm.example.test/');
+      assert.strictEqual(setReg.payload.tgzDir, '/dir');
+      assert.strictEqual(setReg.payload.restarting, true);
+    });
+    const badCfg = await req('POST', '/plugins/offline-market/api/config', {});
+    ok('POST /config with no settings -> 400', () => {
+      assert.strictEqual(badCfg.status, 400);
+      assert.strictEqual(badCfg.payload.error, '没有要保存的设置。');
+    });
+
+    // --- POST /install-npm ---
+    const npmInstall = await req('POST', '/plugins/offline-market/api/install-npm', { name: 'dsh-db-mcp' });
+    ok('install-npm installs by bare name with registry', () => {
+      assert.strictEqual(npmInstall.payload.ok, true);
+      assert.strictEqual(ctx.lastInstall.spec, 'dsh-db-mcp');
+      assert.strictEqual(ctx.lastInstall.opts.registry, 'https://npm.example.test/');
+      assert.strictEqual(ctx.lastInstall.opts.enabled, true);
+      assert.ok(ctx.lastInstall.opts.requestId, 'requestId present');
+      assert.strictEqual(npmInstall.payload.spec, 'dsh-db-mcp');
+      assert.strictEqual(npmInstall.payload.registry, 'https://npm.example.test/');
+    });
+    const badNpm = await req('POST', '/plugins/offline-market/api/install-npm', { name: '  ' });
+    ok('install-npm rejects empty name', () => assert.strictEqual(badNpm.status, 400));
 
     // --- POST /install (local tgz) ---
     const installed = await req('POST', '/plugins/offline-market/api/install', { file: '/dir/demo-1.1.0.tgz' });
