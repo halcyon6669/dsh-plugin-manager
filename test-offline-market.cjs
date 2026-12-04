@@ -947,6 +947,35 @@ const fetchStub = async (url) => {
           sel + ' needs its own coloured border: ' + body);
       }
     });
+    ok('the row text column grows instead of floating to the middle', () => {
+      // With space-between and a shrink-to-fit text column, the name block was
+      // centred between the checkbox and the buttons — nothing like the
+      // reference, where the name hugs the checkbox.
+      const cssStart = clientSrc.indexOf('const CSS = `');
+      const cssEnd = clientSrc.indexOf('`', cssStart + 'const CSS = `'.length);
+      const css = clientSrc.slice(cssStart, cssEnd);
+      const row = /\.om-row\{([^}]*)\}/.exec(css);
+      assert.ok(row, '.om-row rule present');
+      assert.ok(!/justify-content:space-between/.test(row[1]),
+        '.om-row must not space the name block away from the checkbox');
+      const main = /\.om-row-main\{([^}]*)\}/.exec(css);
+      assert.ok(main, '.om-row-main rule present');
+      assert.ok(/flex:1/.test(main[1]), '.om-row-main must take the free width');
+      assert.ok(/className: 'om-row-main'/.test(clientSrc),
+        'the name/version/file stack must carry om-row-main');
+    });
+    ok('row buttons read as chips, not plain text', () => {
+      const cssStart = clientSrc.indexOf('const CSS = `');
+      const cssEnd = clientSrc.indexOf('`', cssStart + 'const CSS = `'.length);
+      const css = clientSrc.slice(cssStart, cssEnd);
+      const actions = /\.om-actions \.om-btn\{([^}]*)\}/.exec(css);
+      assert.ok(actions, '.om-actions .om-btn rule present');
+      assert.ok(/font-weight:600/.test(actions[1]),
+        'row action labels are semibold in the reference');
+      const file = /\.om-file\{([^}]*)\}/.exec(css);
+      assert.ok(file, '.om-file rule present');
+      assert.ok(/ui-monospace/.test(file[1]), 'the tgz file name is monospace');
+    });
     ok('stats line sits above the toolbar, not inside it', () => {
       // The reference puts the scan summary on its own row; nesting it in the
       // flex toolbar squeezed it between the buttons and wrapped the text.

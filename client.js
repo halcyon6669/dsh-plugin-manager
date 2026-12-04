@@ -41,19 +41,20 @@ window.__ModuleLoader__.load({
 .om-batch-delete-file{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 .om-batch-remove{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
 .om-actions{display:flex;gap:8px;flex:none;flex-wrap:wrap}
-.om-actions .om-btn{background:var(--dsw-alias-bg-layer-2);border-color:currentColor}
+.om-actions .om-btn{background:var(--dsw-alias-bg-layer-2);border-color:currentColor;font-weight:600}
 .om-btn-danger{color:var(--dsw-alias-state-warn-primary)}
 .om-btn-update{color:var(--dsw-alias-brand-primary)}
 .om-btn-ignore{color:var(--dsw-alias-state-warn-primary)}
 .om-btn-enable{color:var(--dsw-alias-brand-primary)}
 .om-btn-remove{color:var(--dsw-alias-state-error-primary)}
 .om-list{display:flex;flex-direction:column;gap:8px}
-.om-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
+.om-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
+.om-row-main{flex:1;min-width:0}
 .om-row-check{flex:none;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
 .om-select-all{flex:none;display:flex;align-items:center;gap:6px;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer;white-space:nowrap}
 .om-name{font-weight:600;word-break:break-all}
 .om-ver{margin-top:3px;color:var(--dsw-alias-label-secondary);font-size:12px}
-.om-file{margin-top:2px;color:var(--dsw-alias-label-secondary);font-size:11px;word-break:break-all}
+.om-file{margin-top:2px;color:var(--dsw-alias-label-secondary);font-size:11px;font-family:ui-monospace,SFMono-Regular,Consolas,'Courier New',monospace;word-break:break-all}
 .om-capsule{display:inline-block;margin-left:8px;padding:1px 6px;border-radius:10px;font-size:11px;border:1px solid currentColor;color:var(--dsw-alias-label-secondary)}
 .om-capsule-update{color:var(--dsw-alias-state-warn-primary)}
 .om-capsule-install{color:var(--dsw-alias-state-success-primary)}
@@ -663,7 +664,7 @@ window.__ModuleLoader__.load({
                     onChange: () => toggleSelect(row.name),
                     'aria-label': '选择 ' + row.name,
                   }),
-                  h('div', null,
+                  h('div', { className: 'om-row-main' },
                     h('div', { className: 'om-name' }, row.name,
                       h('span', { className: tagClass }, capsule)),
                     h('div', { className: 'om-ver' }, versionLine(row)),
