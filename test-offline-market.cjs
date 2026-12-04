@@ -351,6 +351,26 @@ const fetchStub = async (url) => {
       assert.ok(!/^operation-error$/.test(failedInstall.payload.error));
     });
 
+    // --- POST /ignore: 禁用更新 ---
+    const ignored = await req('POST', '/plugins/offline-market/api/ignore', { name: 'demo-plugin', ignored: true });
+    ok('POST /ignore writes ignored flag to sidecar', () => {
+      assert.strictEqual(ignored.payload.ok, true);
+      assert.strictEqual(ignored.payload.ignored, true);
+      const state = JSON.parse(virtualFiles['/dir/.dsh-offline-market.json'].toString('utf8'));
+      assert.strictEqual(state.ignored['demo-plugin'], true);
+    });
+    const unignored = await req('POST', '/plugins/offline-market/api/ignore', { name: 'demo-plugin', ignored: false });
+    ok('POST /ignore false clears the flag', () => {
+      const state = JSON.parse(virtualFiles['/dir/.dsh-offline-market.json'].toString('utf8'));
+      assert.ok(!state.ignored['demo-plugin']);
+    });
+    const badIgnore = await req('POST', '/plugins/offline-market/api/ignore', { name: '' });
+    ok('POST /ignore without name -> 400', () => assert.strictEqual(badIgnore.status, 400));
+    ok('rows expose ignored flag', () => {
+      const row = bundles.payload.rows.find(r => r.name === 'demo-plugin');
+      assert.strictEqual(row.ignored, false);
+    });
+
     // -----------------------------------------------------------------------
     // CLIENT tests
     // -----------------------------------------------------------------------

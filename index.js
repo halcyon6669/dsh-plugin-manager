@@ -295,6 +295,15 @@ export function apply(ctx, config) {
     updateState(currentDir(), (state) => { state.synced[name] = version })
   }
 
+  async function recordIgnored(name, ignored) {
+    if (!name) return
+    updateState(currentDir(), (state) => {
+      if (!state.ignored) state.ignored = {}
+      if (ignored) state.ignored[name] = true
+      else delete state.ignored[name]
+    })
+  }
+
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: API_PREFIX,
@@ -470,6 +479,15 @@ export function apply(ctx, config) {
             await recordSynced(name, downloaded.version)
           }
           return send(200, { ...payload, downloaded, deleted, fromVersion: currentVersion })
+        }
+
+        if (route === '/ignore' && method === 'POST') {
+          const body = await readJson(request)
+          const name = String(body.name || '').trim()
+          if (!name) return send(400, { ok: false, error: '缺少插件名称。' })
+          const ignored = body.ignored !== false
+          await recordIgnored(name, ignored)
+          return send(200, { ok: true, name, ignored })
         }
 
         // Uninstall an installed bundle. Clears its sidecar records but keeps the
