@@ -430,14 +430,21 @@ window.__ModuleLoader__.load({
         }
       }, [refresh])
 
-      const updateCount = rows.filter((r) => ['update', 'source', 'registry'].includes(r.status)).length
+      // Rows that have a newer version to move to. When nothing is selected,
+      // 批量更新 applies to exactly this set (Spec §3.6 note on the toolbar).
+      const updatable = rows.filter((r) => ['update', 'source', 'registry'].includes(r.status))
+      const updateCount = updatable.length
       const installCount = rows.filter((r) => r.status === 'install').length
       const keyword = query.trim().toLowerCase()
       const visibleRows = keyword
         ? rows.filter((r) => String(r.name || '').toLowerCase().indexOf(keyword) !== -1)
         : rows
       const chosen = rows.filter((r) => selected.has(r.name))
-      const canUpdate = chosen.some((r) => ['update', 'source', 'registry'].includes(r.status))
+      // 批量更新 doubles as "update everything" when no row is ticked; the four
+      // destructive actions stay gated on an explicit selection.
+      const canUpdate = chosen.length
+        ? chosen.some((r) => ['update', 'source', 'registry'].includes(r.status))
+        : updatable.length > 0
       const canEnable = chosen.some((r) => !r.enabled)
       const canDisable = chosen.some((r) => r.enabled)
       const canDeleteFile = chosen.some((r) => !!r.basename)
@@ -464,7 +471,10 @@ window.__ModuleLoader__.load({
       }, [rows, allChecked])
 
       const runBatch = useCallback(async (action) => {
-        const names = rows.filter((r) => selected.has(r.name)).map((r) => r.name)
+        const targets = action === 'update' && selected.size === 0
+          ? rows.filter((r) => ['update', 'source', 'registry'].includes(r.status))
+          : rows.filter((r) => selected.has(r.name))
+        const names = targets.map((r) => r.name)
         if (!names.length || batchBusy) return
         const label = {
           update: '更新',
@@ -620,7 +630,9 @@ window.__ModuleLoader__.load({
           }),
           h('button', {
             type: 'button', className: 'om-btn om-batch om-batch-update',
-            disabled: batchBusy || !canUpdate, onClick: () => runBatch('update'),
+            disabled: batchBusy || !canUpdate,
+            title: chosen.length ? '更新选中的插件' : '未勾选任何行时更新全部可更新插件',
+            onClick: () => runBatch('update'),
           }, '批量更新'),
           h('button', {
             type: 'button', className: 'om-btn om-batch om-batch-enable',

@@ -1060,6 +1060,28 @@ const fetchStub = async (url) => {
     ok('uninstall renders only for removable rows', () => {
       assert.ok(/row\.removable \?/.test(clientSrc), 'removable gate');
     });
+    ok('batch update covers every updatable row when nothing is selected', () => {
+      const start = clientSrc.indexOf('const runBatch = useCallback(');
+      assert.ok(start >= 0, 'runBatch found');
+      const end = clientSrc.indexOf('}, [rows, selected, batchBusy, refresh])', start);
+      assert.ok(end > start, 'runBatch terminated');
+      const body = clientSrc.slice(start, end);
+      assert.ok(/action === 'update' && selected\.size === 0/.test(body),
+        'an empty selection must mean every updatable row');
+      assert.ok(/\['update', 'source', 'registry'\]\.includes\(r\.status\)/.test(body),
+        'only rows that can actually be updated are targeted');
+      assert.ok(/const names = targets\.map/.test(body), 'names derived from the resolved targets');
+    });
+    ok('批量更新 stays enabled with an empty selection while rows can be updated', () => {
+      assert.ok(/const updatable = rows\.filter\(\(r\) => \['update', 'source', 'registry'\]\.includes\(r\.status\)\)/.test(clientSrc),
+        'updatable subset computed');
+      assert.ok(/const canUpdate = chosen\.length[\s\S]{0,200}updatable\.length > 0/.test(clientSrc),
+        'canUpdate falls back to the updatable subset');
+    });
+    ok('destructive batch actions still require an explicit selection', () => {
+      assert.ok(/const canRemove = chosen\.some/.test(clientSrc), 'remove needs a selection');
+      assert.ok(/const canDeleteFile = chosen\.some/.test(clientSrc), 'delete-file needs a selection');
+    });
     ok('source and registry rows upgrade while other rows install locally', () => {
       assert.ok(/\['source', 'registry'\]\.includes\(row\.status\)/.test(clientSrc), 'upgrade routing');
       assert.ok(/runUpgrade\(row\)/.test(clientSrc), 'upgrade handler');
