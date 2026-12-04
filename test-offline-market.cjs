@@ -843,6 +843,26 @@ const fetchStub = async (url) => {
       assert.ok(/runInstall\(row\)/.test(clientSrc), 'local install handler');
     });
     ok('client.js syntax valid', () => { new Function(clientSrc.replace(/^window\.__ModuleLoader__\.load\(/, 'return (').replace(/\}\);\s*$/, '};')); });
+    ok('styles only use the 14 authoritative tokens', () => {
+      const used = new Set(clientSrc.match(/--dsw-[a-z0-9-]+/g) || []);
+      const allowed = new Set([
+        '--dsw-alias-bg-base', '--dsw-alias-bg-layer-1', '--dsw-alias-bg-layer-2',
+        '--dsw-alias-bg-overlay', '--dsw-alias-border-l1', '--dsw-alias-border-l2',
+        '--dsw-alias-brand-primary', '--dsw-alias-label-primary', '--dsw-alias-label-secondary',
+        '--dsw-alias-state-error-primary', '--dsw-alias-state-idle-primary',
+        '--dsw-alias-state-success-primary', '--dsw-alias-state-warn-primary',
+        '--dsw-specific-sidebar-fill',
+      ]);
+      for (const token of used) assert.ok(allowed.has(token), 'unknown token ' + token);
+    });
+    ok('no hardcoded hex colors in the stylesheet', () => {
+      const start = clientSrc.indexOf('const CSS = `');
+      assert.ok(start > 0, 'CSS block located');
+      const end = clientSrc.indexOf('`', start + 'const CSS = `'.length);
+      assert.ok(end > start, 'CSS block terminated');
+      const css = clientSrc.slice(start, end);
+      assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(css), 'hex color found: ' + (css.match(/#[0-9a-fA-F]{3,8}\b/) || [''])[0]);
+    });
 
     console.log('\n' + passed + ' passed, ' + failed + ' failed');
     process.exitCode = failed ? 1 : 0;

@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
 .om-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .om-title{margin:0;font-size:16px;font-weight:600}
 .om-sub{margin:4px 0 0;color:var(--dsw-alias-label-secondary);font-size:12px}
-.om-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.om-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .om-toolbar-stat{margin:0;flex:1;min-width:0}
 .om-card{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
 .om-card-title{font-weight:600}
@@ -21,25 +21,38 @@ window.__ModuleLoader__.load({
 .om-dir-path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
 .om-input{flex:1;min-width:0;padding:7px 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit}
 .om-toolbar .om-search{flex:none;width:220px;min-width:120px;padding:6px 9px;font-size:12px}
-.om-btn{flex:none;padding:7px 12px;border:1px solid var(--dsw-alias-border-l3);border-radius:6px;background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-on-color);cursor:pointer;font:inherit;white-space:nowrap}
-.om-btn:hover{background:var(--dsw-alias-button-primary-hover)}
-.om-btn:disabled{opacity:.55;cursor:default}
-.om-btn-outline{background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
-.om-btn-outline:hover{background:var(--dsw-alias-bg-layer-2);opacity:.9}
-.om-btn-ghost{background:transparent;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
-.om-btn-ghost:hover{opacity:.9}
 .om-mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
-.om-btn-danger{color:var(--dsw-alias-state-error-primary)}
-.om-actions{display:flex;gap:8px;flex:none}
+/* Primary (dark solid) button: inverse of the theme, readable in both modes. */
+.om-btn{flex:none;padding:7px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-base);cursor:pointer;font:inherit;white-space:nowrap}
+.om-btn:hover{opacity:.9}
+.om-btn:disabled{opacity:.55;cursor:default}
+.om-btn-outline{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
+.om-btn-outline:hover{opacity:.9}
+.om-btn-ghost{background:transparent;border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
+.om-btn-ghost:hover{opacity:.9}
+/* Batch toolbar + row actions: outlined buttons colored by state token. */
+.om-batch{background:transparent;border:1px solid currentColor}
+.om-batch-update{color:var(--dsw-alias-brand-primary)}
+.om-batch-enable{color:var(--dsw-alias-state-success-primary)}
+.om-batch-disable{color:var(--dsw-alias-state-idle-primary)}
+.om-batch-delete-file{color:var(--dsw-alias-state-warn-primary)}
+.om-batch-remove{color:var(--dsw-alias-state-error-primary)}
+.om-actions{display:flex;gap:8px;flex:none;flex-wrap:wrap}
+.om-actions .om-btn{background:transparent;border:1px solid currentColor}
+.om-btn-danger{color:var(--dsw-alias-state-warn-primary)}
+.om-btn-update{color:var(--dsw-alias-brand-primary)}
+.om-btn-ignore{color:var(--dsw-alias-state-warn-primary)}
+.om-btn-enable{color:var(--dsw-alias-brand-primary)}
+.om-btn-remove{color:var(--dsw-alias-state-error-primary)}
 .om-list{display:flex;flex-direction:column;gap:8px}
 .om-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
+.om-row-check{flex:none;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
 .om-name{font-weight:600;word-break:break-all}
 .om-ver{margin-top:3px;color:var(--dsw-alias-label-secondary);font-size:12px}
-.om-file{margin-top:2px;color:var(--dsw-alias-label-dimmed);font-size:11px;word-break:break-all}
-.om-tag{display:inline-block;margin-left:8px;padding:1px 6px;border-radius:10px;font-size:11px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}
-.om-tag-update{color:var(--dsw-alias-state-warn-primary)}
-.om-tag-install{color:var(--dsw-alias-state-success-primary)}
-.om-tag-source{color:var(--dsw-alias-state-warn-primary)}
+.om-file{margin-top:2px;color:var(--dsw-alias-label-secondary);font-size:11px;word-break:break-all}
+.om-capsule{display:inline-block;margin-left:8px;padding:1px 6px;border-radius:10px;font-size:11px;border:1px solid currentColor;color:var(--dsw-alias-label-secondary)}
+.om-capsule-update{color:var(--dsw-alias-state-warn-primary)}
+.om-capsule-install{color:var(--dsw-alias-state-success-primary)}
 .om-empty{padding:22px;text-align:center;color:var(--dsw-alias-label-secondary);border:1px dashed var(--dsw-alias-border-l2);border-radius:8px}
 .om-msg{padding:8px 10px;border-radius:6px;background:var(--dsw-alias-bg-layer-2);font-size:12px;word-break:break-all}
 .om-msg-ok{color:var(--dsw-alias-state-success-primary)}
@@ -570,7 +583,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'om-toolbar' },
           h('label', { className: 'om-select-all' },
             h('input', {
-              type: 'checkbox', ref: selectAllRef,
+              type: 'checkbox', className: 'om-row-check', ref: selectAllRef,
               checked: allChecked,
               disabled: rows.length === 0,
               onChange: toggleSelectAll,
@@ -624,13 +637,15 @@ window.__ModuleLoader__.load({
                 const busy = busyName === row.name
                 const capsule = statusLabel(row)
                 const tagClass = row.status === 'update' || row.status === 'source' || row.status === 'registry'
-                  ? 'om-tag om-tag-update'
-                  : row.status === 'install' ? 'om-tag om-tag-install' : 'om-tag'
+                  ? 'om-capsule om-capsule-update om-tag om-tag-update' + (row.status === 'source' ? ' om-tag-source' : '')
+                  : row.status === 'install'
+                    ? 'om-capsule om-capsule-install om-tag om-tag-install'
+                    : 'om-capsule om-tag'
                 // 行结构：[checkbox] 包名 + 胶囊 | 禁用更新 | 禁用/启用 | 删除文件 | 卸载，
                 // 下面是版本行与（有文件时）文件名行。
                 return h('div', { className: 'om-row', key: row.name + '|' + (row.file || 'source') },
                   h('input', {
-                    type: 'checkbox',
+                    type: 'checkbox', className: 'om-row-check',
                     checked: selected.has(row.name),
                     disabled: busy,
                     onChange: () => toggleSelect(row.name),
@@ -647,32 +662,32 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'om-actions' },
                     // 主按钮：install → 安装，update → 本地安装，source/registry → /upgrade，current → 不渲染。
                     row.status === 'current' ? null : h('button', {
-                      type: 'button', className: 'om-btn',
+                      type: 'button', className: 'om-btn om-btn-update',
                       disabled: busy,
                       onClick: ['source', 'registry'].includes(row.status)
                         ? () => runUpgrade(row) : () => runInstall(row),
                     }, busy ? '处理中…' : row.status === 'install' ? '安装' : '更新'),
                     // update/source/registry/current 行显示禁用更新或启用更新；install 行无此按钮。
                     row.status === 'install' ? null : h('button', {
-                      type: 'button', className: 'om-btn om-btn-ghost',
+                      type: 'button', className: 'om-btn om-btn-ignore',
                       disabled: busy,
                       onClick: () => runIgnore(row),
                     }, row.ignored ? ROW_LABEL.enableUpdates : ROW_LABEL.ignore),
                     // 已安装包显示禁用/启用插件本体；install 行未安装，无此按钮。
                     row.status === 'install' ? null : h('button', {
-                      type: 'button', className: 'om-btn om-btn-ghost',
+                      type: 'button', className: 'om-btn om-btn-enable',
                       disabled: busy,
                       onClick: () => runEnable(row),
                     }, row.enabled ? '禁用' : '启用'),
                     // 删除文件与文件名行共用 row.basename 闸门。
                     row.basename ? h('button', {
-                      type: 'button', className: 'om-btn om-btn-ghost',
+                      type: 'button', className: 'om-btn om-btn-danger',
                       disabled: busy,
                       onClick: () => runDeleteFile(row),
                     }, ROW_LABEL.deleteFile) : null,
                     // removable === false 时不渲染卸载。
                     row.removable ? h('button', {
-                      type: 'button', className: 'om-btn om-btn-ghost om-btn-danger',
+                      type: 'button', className: 'om-btn om-btn-remove',
                       disabled: busy,
                       onClick: () => runRemove(row),
                     }, ROW_LABEL.remove) : null
