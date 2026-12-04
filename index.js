@@ -219,7 +219,8 @@ async function buildRow(bundle, state, options) {
   const ignored = !!state.ignored[name]
   const source = state.sources[name] || null
   let status = 'current'
-  let available = local ? local.version : null
+  // An ignored bundle reports no available update at all (Spec §4.4/§6: 已禁用更新).
+  let available = ignored ? null : (local ? local.version : null)
   let cached = false
 
   // An ignored bundle skips every update check, including local/source/registry.
@@ -666,7 +667,9 @@ export function apply(ctx, config) {
             try {
               list = await ctx.pluginManager.listVersions(name, { registry })
             } catch (error) {
-              return send(200, { ok: false, error: String((error && error.message) || error) })
+              // Upstream diagnostics can contain registry URLs or auth hints — log only to DSH logs.
+              console.error('[offline-market] listVersions failed:', error)
+              return send(200, { ok: false, error: '无法从 npm 源读取版本，请检查 registry 设置或稍后重试。' })
             }
             if (!list || list.status !== 'listed') {
               return send(200, { ok: false, error: (list && list.reason) || '无法从 npm 源读取版本。' })

@@ -364,16 +364,16 @@ window.__ModuleLoader__.load({
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ name: row.name, ignored: !row.ignored }),
           })
-          setRows((prev) => prev.map((r) => r.name === row.name ? { ...r, ignored: !!result.ignored } : r))
           setMsg(row.name + (!row.ignored ? ' 已禁用更新。' : ' 已启用更新。'))
           setMsgKind('ok')
+          await refresh()
         } catch (error) {
           setMsg('操作失败：' + String((error && error.message) || error))
           setMsgKind('err')
         } finally {
           setBusyName('')
         }
-      }, [])
+      }, [refresh])
 
       // 启用/禁用插件本体：走 /enable，取反 row.enabled 后刷新。
       const runEnable = useCallback(async (row) => {

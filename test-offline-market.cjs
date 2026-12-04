@@ -345,12 +345,22 @@ const fetchStub = async (url) => {
       assert.strictEqual(ctx.lastUpdate.version, '0.2.0');
       assert.strictEqual(ctx.lastUpdate.opts.registry, 'https://npm.example.test/');
     });
-    ctx.pluginManager.listVersions = async () => ({ status: 'refused', problem: 'network', reason: 'offline', attempts: [] });
-    const offline = await req('POST', '/plugins/offline-market/api/upgrade', { name: 'fresh-plugin' });
-    ok('upgrade with unreachable registry returns ok:false but 200', () => {
+    ctx.pluginManager.listVersions = async () => { throw new Error('ECONNREFUSED registry.internal.example:4873 token=secret'); };
+    // The host logs the detailed error to DSH logs via console.error; suppress that
+    // expected noise in the test only (the assertion below proves it is not returned).
+    const savedConsoleError = console.error;
+    console.error = () => {};
+    let offline;
+    try {
+      offline = await req('POST', '/plugins/offline-market/api/upgrade', { name: 'fresh-plugin' });
+    } finally {
+      console.error = savedConsoleError;
+    }
+    ok('upgrade with unreachable registry returns ok:false but 200 with a stable localized error', () => {
       assert.strictEqual(offline.status, 200);
       assert.strictEqual(offline.payload.ok, false);
-      assert.ok(/offline/.test(offline.payload.error));
+      assert.strictEqual(offline.payload.error, '无法从 npm 源读取版本，请检查 registry 设置或稍后重试。');
+      assert.ok(!/registry\.internal\.example|ECONNREFUSED|token=secret/.test(offline.payload.error), 'raw upstream error must not leak');
     });
 
     // --- repeated /bundles reuses the version cache ---
@@ -445,6 +455,14 @@ const fetchStub = async (url) => {
       assert.strictEqual(ignored.payload.ignored, true);
       const state = JSON.parse(virtualFiles['/dir/.dsh-offline-market.json'].toString('utf8'));
       assert.strictEqual(state.ignored['demo-plugin'], true);
+    });
+    const ignoredBundles = await req('GET', '/plugins/offline-market/api/bundles');
+    ok('fresh /bundles after /ignore reports ignored, current and no update', () => {
+      const row = ignoredBundles.payload.rows.find(r => r.name === 'demo-plugin');
+      assert.ok(row, 'demo-plugin present');
+      assert.strictEqual(row.ignored, true);
+      assert.strictEqual(row.status, 'current');
+      assert.strictEqual(row.available, null);
     });
     const unignored = await req('POST', '/plugins/offline-market/api/ignore', { name: 'demo-plugin', ignored: false });
     ok('POST /ignore false clears the flag', () => {
@@ -833,6 +851,17 @@ const fetchStub = async (url) => {
       assert.ok(/enabled: !row\.enabled/.test(clientSrc), 'enabled toggled');
       assert.ok(/!row\.ignored \? ' 已禁用更新。' : ' 已启用更新。'/.test(clientSrc), 'ignore feedback');
       assert.ok(/row\.enabled \? ' 已禁用。' : ' 已启用。'/.test(clientSrc), 'enable feedback');
+    });
+    ok('runIgnore refreshes rows via await refresh() with [refresh] deps', () => {
+      const start = clientSrc.indexOf('const runIgnore = useCallback(');
+      assert.ok(start >= 0, 'runIgnore found');
+      const end = clientSrc.indexOf('// 启用/禁用插件本体', start);
+      assert.ok(end > start, 'runIgnore block terminated');
+      const body = clientSrc.slice(start, end);
+      assert.ok(/await refresh\(\)/.test(body), 'runIgnore must call await refresh() so the status matrix is rebuilt');
+      assert.ok(!/setRows\(\(prev\) => prev\.map/.test(body), 'runIgnore must not patch ignored locally');
+      assert.ok(/\}, \[refresh\]\)/.test(body), 'runIgnore deps must be [refresh]');
+      assert.ok(/操作失败：/.test(body), 'failure message preserved');
     });
     ok('uninstall renders only for removable rows', () => {
       assert.ok(/row\.removable \?/.test(clientSrc), 'removable gate');
