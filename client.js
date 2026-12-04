@@ -70,6 +70,33 @@ window.__ModuleLoader__.load({
       return body
     }
 
+    // Capsule text for the status matrix in Spec §6.
+    function statusLabel(row) {
+      if (row.status === 'update' || row.status === 'source' || row.status === 'registry') return '可更新'
+      if (row.status === 'install') return '未安装'
+      return row.enabled ? '已最新' : '已禁用'
+    }
+
+    // Second line under a row: exact Spec §6 copy for each status.
+    function versionLine(row) {
+      if (row.status === 'update') return '已装 ' + row.installed + ' → 本地有 ' + row.available
+      if (row.status === 'source') return '已装 ' + row.installed + ' → 来源有 ' + row.available
+      if (row.status === 'registry') return '已装 ' + row.installed + ' → npm 源有 ' + row.available
+      if (row.status === 'install') return '版本 ' + row.available + '（未安装）'
+      // current + ignored keeps the 已最新 capsule but uses the dedicated version note.
+      if (row.status === 'current' && row.ignored) return '已装 ' + row.installed + '（已禁用更新）'
+      // A disabled plugin keeps its version line unchanged (Spec §6 note).
+      return '已装 ' + row.installed + '（已是最新）'
+    }
+
+    // Row-action labels, in the exact order of the Spec §6 button matrix.
+    const ROW_LABEL = {
+      ignore: '禁用更新',
+      enableUpdates: '启用更新',
+      deleteFile: '删除文件',
+      remove: '卸载',
+    }
+
     function OfflineMarket() {
       const [dir, setDir] = useState('')
       const [dirInput, setDirInput] = useState('')
@@ -314,6 +341,71 @@ window.__ModuleLoader__.load({
         }
       }, [refresh])
 
+      // 禁用/启用更新：sidecar 里的 ignored 标记，只影响更新检查，不改动插件本身。
+      const runIgnore = useCallback(async (row) => {
+        setBusyName(row.name)
+        setMsg('')
+        try {
+          const result = await api('/ignore', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name: row.name, ignored: !row.ignored }),
+          })
+          setRows((prev) => prev.map((r) => r.name === row.name ? { ...r, ignored: !!result.ignored } : r))
+          setMsg(row.name + (!row.ignored ? ' 已禁用更新。' : ' 已启用更新。'))
+          setMsgKind('ok')
+        } catch (error) {
+          setMsg('操作失败：' + String((error && error.message) || error))
+          setMsgKind('err')
+        } finally {
+          setBusyName('')
+        }
+      }, [])
+
+      // 启用/禁用插件本体：走 /enable，取反 row.enabled 后刷新。
+      const runEnable = useCallback(async (row) => {
+        setBusyName(row.name)
+        setMsg('')
+        try {
+          const result = await api('/enable', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name: row.name, enabled: !row.enabled }),
+          })
+          setRows((prev) => prev.map((r) => r.name === row.name ? { ...r, enabled: !!result.enabled } : r))
+          setMsg(row.name + (row.enabled ? ' 已禁用。' : ' 已启用。') +
+            (result.application === 'restart-required' ? '（需重启生效）' : ''))
+          setMsgKind('ok')
+        } catch (error) {
+          setMsg('操作失败：' + String((error && error.message) || error))
+          setMsgKind('err')
+        } finally {
+          setBusyName('')
+        }
+      }, [])
+
+      // 删除本地 tgz：只删文件，不卸载已安装的插件。
+      const runDeleteFile = useCallback(async (row) => {
+        setBusyName(row.name)
+        setMsg('')
+        try {
+          const result = await api('/delete-file', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name: row.name }),
+          })
+          const count = result.deleted ? result.deleted.length : 0
+          setMsg('已删除 ' + row.name + ' 的 ' + count + ' 个本地文件。')
+          setMsgKind('ok')
+          await refresh()
+        } catch (error) {
+          setMsg('删除文件失败：' + String((error && error.message) || error))
+          setMsgKind('err')
+        } finally {
+          setBusyName('')
+        }
+      }, [refresh])
+
       const updateCount = rows.filter((r) => ['update', 'source', 'registry'].includes(r.status)).length
       const installCount = rows.filter((r) => r.status === 'install').length
       const keyword = query.trim().toLowerCase()
@@ -529,49 +621,61 @@ window.__ModuleLoader__.load({
             : visibleRows.length === 0
               ? h('div', { className: 'om-empty' }, '没有匹配「' + query.trim() + '」的插件。')
               : h('div', { className: 'om-list' }, visibleRows.map((row) => {
-                const isUpdatable = row.status === 'update' || row.status === 'source'
-                const tag = row.status === 'update'
-                  ? h('span', { className: 'om-tag om-tag-update' }, '有本地新包')
-                  : row.status === 'source'
-                    ? h('span', { className: 'om-tag om-tag-source' }, '来源有更新')
-                    : row.status === 'install'
-                      ? h('span', { className: 'om-tag om-tag-install' }, '未安装')
-                      : h('span', { className: 'om-tag' }, '已最新')
-                const verText = row.status === 'update'
-                  ? '已装 ' + row.installed + '  →  本地有 ' + row.available
-                  : row.status === 'source'
-                    ? '已装 ' + row.installed + '  →  来源有 ' + row.available
-                    : row.status === 'install'
-                      ? '版本 ' + row.available
-                      : '已装 ' + row.installed + '（已是最新）'
-                const detail = row.status === 'source' && row.source
-                  ? h('div', { className: 'om-file', title: row.source }, '来源：' + row.source)
-                  : h('div', { className: 'om-file', title: row.file || '' }, row.basename)
-                // 本地已有新包 (update) → 直接装本地文件；来源有新版 (source) → 重新下载安装。
-                const onClick = row.status === 'source' ? () => runUpgrade(row) : () => runInstall(row)
-                const label = busyName === row.name
-                  ? '处理中…'
-                  : row.status === 'install' ? '安装' : '更新'
-                const isInstalled = row.status !== 'install'
+                const busy = busyName === row.name
+                const capsule = statusLabel(row)
+                const tagClass = row.status === 'update' || row.status === 'source' || row.status === 'registry'
+                  ? 'om-tag om-tag-update'
+                  : row.status === 'install' ? 'om-tag om-tag-install' : 'om-tag'
+                // 行结构：[checkbox] 包名 + 胶囊 | 禁用更新 | 禁用/启用 | 删除文件 | 卸载，
+                // 下面是版本行与（有文件时）文件名行。
                 return h('div', { className: 'om-row', key: row.name + '|' + (row.file || 'source') },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: selected.has(row.name),
+                    disabled: busy,
+                    onChange: () => toggleSelect(row.name),
+                    'aria-label': '选择 ' + row.name,
+                  }),
                   h('div', null,
-                    h('div', { className: 'om-name' }, row.name, tag),
-                    h('div', { className: 'om-ver' }, verText),
-                    detail
+                    h('div', { className: 'om-name' }, row.name,
+                      h('span', { className: tagClass }, capsule)),
+                    h('div', { className: 'om-ver' }, versionLine(row)),
+                    row.basename
+                      ? h('div', { className: 'om-file', title: row.file || '' }, row.basename)
+                      : null
                   ),
                   h('div', { className: 'om-actions' },
-                    // 只有 update/source/install 才有主按钮；current(已最新) 不显示主按钮。
+                    // 主按钮：install → 安装，update → 本地安装，source/registry → /upgrade，current → 不渲染。
                     row.status === 'current' ? null : h('button', {
                       type: 'button', className: 'om-btn',
-                      disabled: busyName === row.name,
-                      onClick,
-                    }, label),
-                    // 每行后卸载按钮（已安装的行才有意义）。
-                    isInstalled ? h('button', {
+                      disabled: busy,
+                      onClick: ['source', 'registry'].includes(row.status)
+                        ? () => runUpgrade(row) : () => runInstall(row),
+                    }, busy ? '处理中…' : row.status === 'install' ? '安装' : '更新'),
+                    // update/source/registry/current 行显示禁用更新或启用更新；install 行无此按钮。
+                    row.status === 'install' ? null : h('button', {
+                      type: 'button', className: 'om-btn om-btn-ghost',
+                      disabled: busy,
+                      onClick: () => runIgnore(row),
+                    }, row.ignored ? ROW_LABEL.enableUpdates : ROW_LABEL.ignore),
+                    // 已安装包显示禁用/启用插件本体；install 行未安装，无此按钮。
+                    row.status === 'install' ? null : h('button', {
+                      type: 'button', className: 'om-btn om-btn-ghost',
+                      disabled: busy,
+                      onClick: () => runEnable(row),
+                    }, row.enabled ? '禁用' : '启用'),
+                    // 删除文件与文件名行共用 row.basename 闸门。
+                    row.basename ? h('button', {
+                      type: 'button', className: 'om-btn om-btn-ghost',
+                      disabled: busy,
+                      onClick: () => runDeleteFile(row),
+                    }, ROW_LABEL.deleteFile) : null,
+                    // removable === false 时不渲染卸载。
+                    row.removable ? h('button', {
                       type: 'button', className: 'om-btn om-btn-ghost om-btn-danger',
-                      disabled: busyName === row.name,
+                      disabled: busy,
                       onClick: () => runRemove(row),
-                    }, '卸载') : null
+                    }, ROW_LABEL.remove) : null
                   )
                 )
               }))

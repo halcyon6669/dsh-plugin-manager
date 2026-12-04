@@ -792,6 +792,56 @@ const fetchStub = async (url) => {
       assert.ok(/indeterminate/.test(clientSrc));
       assert.ok(/const \[selected, setSelected\] = useState\(\(\) => new Set\(\)\)/.test(clientSrc));
     });
+    ok('row buttons follow the spec order and wording', () => {
+      const labels = ['禁用更新', '启用更新', '删除文件', '卸载'];
+      const at = labels.map((label) => clientSrc.indexOf(label));
+      for (let i = 0; i < labels.length; i++) {
+        assert.ok(at[i] >= 0, 'missing ' + labels[i]);
+        assert.ok(i === 0 || at[i] > at[i - 1], labels[i] + ' out of order');
+      }
+    });
+    ok('status capsule and version line match the matrix', () => {
+      assert.ok(/'可更新'/.test(clientSrc));
+      assert.ok(/'未安装'/.test(clientSrc));
+      assert.ok(/'已最新'/.test(clientSrc));
+      assert.ok(/'已禁用'/.test(clientSrc));
+      assert.ok(/已装 ' \+ row\.installed \+ '（已是最新）/.test(clientSrc));
+      assert.ok(/已装 ' \+ row\.installed \+ '（已禁用更新）/.test(clientSrc));
+    });
+    ok('delete-file button and filename line only render with a local file', () => {
+      assert.ok(/row\.basename \?/.test(clientSrc), 'filename/delete gated on basename');
+      assert.ok(/'\/delete-file'/.test(clientSrc));
+    });
+    ok('rows are selectable via a checkbox', () => {
+      assert.ok(/type: 'checkbox'/.test(clientSrc));
+      assert.ok(/selected\.has\(row\.name\)/.test(clientSrc));
+    });
+    ok('version lines use the exact Spec section 6 copy', () => {
+      assert.ok(/versionLine\(row\)/.test(clientSrc), 'helper used by row rendering');
+      assert.ok(/function versionLine\(row\)/.test(clientSrc), 'helper defined');
+      assert.ok(/function statusLabel\(row\)/.test(clientSrc), 'capsule helper defined');
+      assert.ok(/statusLabel\(row\)/.test(clientSrc), 'capsule helper used');
+      assert.ok(/本地有 ' \+ row\.available/.test(clientSrc), 'update');
+      assert.ok(/来源有 ' \+ row\.available/.test(clientSrc), 'source');
+      assert.ok(/npm 源有 ' \+ row\.available/.test(clientSrc), 'registry');
+      assert.ok(/'版本 ' \+ row\.available \+ '（未安装）'/.test(clientSrc), 'install');
+    });
+    ok('ignore and enable row actions toggle their flags', () => {
+      assert.ok(/'\/ignore'/.test(clientSrc), 'ignore endpoint');
+      assert.ok(/ignored: !row\.ignored/.test(clientSrc), 'ignored toggled');
+      assert.ok(/'\/enable'/.test(clientSrc), 'enable endpoint');
+      assert.ok(/enabled: !row\.enabled/.test(clientSrc), 'enabled toggled');
+      assert.ok(/!row\.ignored \? ' 已禁用更新。' : ' 已启用更新。'/.test(clientSrc), 'ignore feedback');
+      assert.ok(/row\.enabled \? ' 已禁用。' : ' 已启用。'/.test(clientSrc), 'enable feedback');
+    });
+    ok('uninstall renders only for removable rows', () => {
+      assert.ok(/row\.removable \?/.test(clientSrc), 'removable gate');
+    });
+    ok('source and registry rows upgrade while other rows install locally', () => {
+      assert.ok(/\['source', 'registry'\]\.includes\(row\.status\)/.test(clientSrc), 'upgrade routing');
+      assert.ok(/runUpgrade\(row\)/.test(clientSrc), 'upgrade handler');
+      assert.ok(/runInstall\(row\)/.test(clientSrc), 'local install handler');
+    });
     ok('client.js syntax valid', () => { new Function(clientSrc.replace(/^window\.__ModuleLoader__\.load\(/, 'return (').replace(/\}\);\s*$/, '};')); });
 
     console.log('\n' + passed + ' passed, ' + failed + ' failed');
