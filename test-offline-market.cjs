@@ -432,6 +432,12 @@ const fetchStub = async (url) => {
       assert.ok(!/^operation-error$/.test(failedInstall.payload.error));
     });
 
+    // Task 7 tests use the ordinary successful installer.
+    ctx.pluginManager.installBundle = async (spec, opts) => {
+      ctx.lastInstall = { spec, opts };
+      return { application: 'applied', changed: true, version: '1.1.0' };
+    };
+
     // --- POST /ignore: 禁用更新 ---
     const ignored = await req('POST', '/plugins/offline-market/api/ignore', { name: 'demo-plugin', ignored: true });
     ok('POST /ignore writes ignored flag to sidecar', () => {
@@ -501,6 +507,173 @@ const fetchStub = async (url) => {
     ok('delete-file removes every tgz of that package and nothing else', () => {
       assert.ok(!virtualFiles['/dir/demo-0.9.0.tgz']);
       assert.ok(virtualFiles['/dir/other-2.0.0.tgz'], 'unrelated tgz survives');
+    });
+
+    // --- POST /batch ---
+    ctx.pluginManager.setBundleEnabled = async (name, enabled) => {
+      if (name === 'fresh-plugin') throw new Error('boom');
+      ctx.lastEnable = { name, enabled };
+      return { application: 'applied', changed: true, stage: 'enable', target: name, enabled };
+    };
+    const batchDisable = await req('POST', '/plugins/offline-market/api/batch', {
+      action: 'disable', names: ['demo-plugin', 'fresh-plugin', 'other-plugin'],
+    });
+    ok('batch disable continues past a failing row', () => {
+      assert.strictEqual(batchDisable.status, 200);
+      assert.strictEqual(batchDisable.payload.ok, true);
+      assert.strictEqual(batchDisable.payload.action, 'disable');
+      assert.strictEqual(batchDisable.payload.okCount, 2);
+      assert.strictEqual(batchDisable.payload.failCount, 1);
+      const failed = batchDisable.payload.results.find(r => r.name === 'fresh-plugin');
+      assert.strictEqual(failed.ok, false);
+      assert.ok(/boom/.test(failed.message));
+      assert.strictEqual(batchDisable.payload.results.filter(r => r.ok).length, 2);
+    });
+    const batchEmpty = await req('POST', '/plugins/offline-market/api/batch', { action: 'enable', names: [] });
+    ok('batch with empty names -> 400', () => assert.strictEqual(batchEmpty.status, 400));
+    const batchBad = await req('POST', '/plugins/offline-market/api/batch', { action: 'nuke', names: ['a'] });
+    ok('batch with unknown action -> 400', () => {
+      assert.strictEqual(batchBad.status, 400);
+      assert.ok(/未知/.test(batchBad.payload.error));
+    });
+    const batchBadNames = await req('POST', '/plugins/offline-market/api/batch', { action: 'enable', names: 'demo-plugin' });
+    ok('batch with non-array names -> 400', () => assert.strictEqual(batchBadNames.status, 400));
+
+    // Self-protection must hold in /batch too: it calls runEnable directly,
+    // bypassing the guard in the /enable route.
+    let selfEnableCalls = 0;
+    ctx.pluginManager.setBundleEnabled = async (name, enabled) => {
+      selfEnableCalls++;
+      ctx.lastEnable = { name, enabled };
+      return { application: 'applied', changed: true, stage: 'enable', target: name, enabled };
+    };
+    const batchSelf = await req('POST', '/plugins/offline-market/api/batch', {
+      action: 'disable', names: ['dsh-offline-market', 'demo-plugin'],
+    });
+    ok('batch refuses to disable itself and continues other rows', () => {
+      assert.strictEqual(batchSelf.status, 200);
+      assert.strictEqual(batchSelf.payload.ok, true);
+      assert.strictEqual(batchSelf.payload.okCount, 1);
+      assert.strictEqual(batchSelf.payload.failCount, 1);
+      const failed = batchSelf.payload.results.find(r => r.name === 'dsh-offline-market');
+      assert.strictEqual(failed.ok, false);
+      assert.strictEqual(failed.message, '不能在本插件自己的页面里启用或禁用 dsh-offline-market。');
+      assert.strictEqual(selfEnableCalls, 1, 'must not call setBundleEnabled for itself');
+      assert.strictEqual(ctx.lastEnable.name, 'demo-plugin');
+    });
+    const batchSelfEnable = await req('POST', '/plugins/offline-market/api/batch', {
+      action: 'enable', names: ['dsh-offline-market'],
+    });
+    ok('batch refuses to enable itself', () => {
+      assert.strictEqual(batchSelfEnable.status, 200);
+      assert.strictEqual(batchSelfEnable.payload.failCount, 1);
+      assert.strictEqual(batchSelfEnable.payload.results[0].message, '不能在本插件自己的页面里启用或禁用 dsh-offline-market。');
+      assert.strictEqual(selfEnableCalls, 1, 'still no self-disable/enable call');
+    });
+
+    // Other actions: each dispatches to the shared runXxx and reports ok/message.
+    ctx.pluginManager.setBundleEnabled = async (name, enabled) => {
+      ctx.lastEnable = { name, enabled };
+      return { application: 'applied', changed: true, stage: 'enable', target: name, enabled };
+    };
+    const batchEnable = await req('POST', '/plugins/offline-market/api/batch', { action: 'enable', names: ['demo-plugin'] });
+    ok('batch enable forwards enabled=true', () => {
+      assert.strictEqual(batchEnable.payload.okCount, 1);
+      assert.strictEqual(ctx.lastEnable.enabled, true);
+    });
+    // Use a bundle that is genuinely current: no local tgz, no source, no registry.
+    bundlesData.push({ name: 'quiet-plugin', version: '1.0.0', installed: true, availability: 'profile' });
+    ctx.pluginManager.listVersions = async () => ({ status: 'refused', reason: 'offline', attempts: [] });
+    const currentRow = (await req('GET', '/plugins/offline-market/api/bundles')).payload.rows
+      .find(r => r.name === 'quiet-plugin');
+    ok('quiet-plugin is a current row for batch update', () => {
+      assert.ok(currentRow, 'quiet-plugin listed');
+      assert.strictEqual(currentRow.status, 'current');
+    });
+    const batchUpdateCurrent = await req('POST', '/plugins/offline-market/api/batch', { action: 'update', names: ['quiet-plugin'] });
+    ok('batch update of a current row is ok with message', () => {
+      assert.strictEqual(batchUpdateCurrent.status, 200);
+      assert.strictEqual(batchUpdateCurrent.payload.okCount, 1);
+      assert.strictEqual(batchUpdateCurrent.payload.results[0].message, '已是最新，无需更新。');
+    });
+    // Restore a locally-updatable tgz and clear the ignored flag set by the
+    // /ignore test (ignored rows skip all update checks).
+    virtualFiles['/dir/demo-1.1.0.tgz'] = makeTgz({ name: 'demo-plugin', version: '1.1.0' });
+    await req('POST', '/plugins/offline-market/api/ignore', { name: 'demo-plugin', ignored: false });
+    const demoEntry = bundlesData.find(b => b.name === 'demo-plugin');
+    demoEntry.version = '1.0.0';
+    const localRow = (await req('GET', '/plugins/offline-market/api/bundles')).payload.rows
+      .find(r => r.name === 'demo-plugin');
+    ok('demo-plugin is a locally-updatable row', () => {
+      assert.strictEqual(localRow.status, 'update');
+      assert.ok(norm(localRow.file).startsWith('/dir/demo-'));
+    });
+    const batchUpdateLocal = await req('POST', '/plugins/offline-market/api/batch', { action: 'update', names: ['demo-plugin'] });
+    ok('batch update of a locally-updatable row installs from local tgz', () => {
+      assert.strictEqual(batchUpdateLocal.status, 200);
+      assert.strictEqual(batchUpdateLocal.payload.okCount, 1);
+      assert.ok(String(ctx.lastInstall.spec).startsWith('file:/dir/demo-'));
+    });
+
+    // registry row: no remembered source, newer version on the registry.
+    bundlesData.push({ name: 'registry-plugin', version: '1.0.0', installed: true, availability: 'profile' });
+    ctx.pluginManager.listVersions = async () => ({
+      status: 'listed', versions: [{ version: '1.2.0' }], attempts: [],
+    });
+    const registryRow = (await req('GET', '/plugins/offline-market/api/bundles')).payload.rows
+      .find(r => r.name === 'registry-plugin');
+    ok('registry-plugin is a registry-updatable row', () => {
+      assert.strictEqual(registryRow.status, 'registry');
+      assert.strictEqual(registryRow.available, '1.2.0');
+    });
+    const batchUpdateRegistry = await req('POST', '/plugins/offline-market/api/batch', { action: 'update', names: ['registry-plugin'] });
+    ok('batch update of a registry row calls updateBundle', () => {
+      assert.strictEqual(batchUpdateRegistry.status, 200);
+      assert.strictEqual(batchUpdateRegistry.payload.okCount, 1);
+      assert.strictEqual(ctx.lastUpdate.name, 'registry-plugin');
+      assert.strictEqual(ctx.lastUpdate.version, '1.2.0');
+      assert.ok(/npm 源/.test(batchUpdateRegistry.payload.results[0].message));
+    });
+
+    // source row: remembered source URL serves a newer version.
+    remoteBuffer = makeTgz({ name: 'remote-plugin', version: '3.4.0' });
+    bundlesData.push({ name: 'remote-plugin', version: '3.3.0', installed: true, availability: 'profile' });
+    const sourceRow = (await req('GET', '/plugins/offline-market/api/bundles')).payload.rows
+      .find(r => r.name === 'remote-plugin');
+    ok('remote-plugin is a source-updatable row', () => {
+      assert.strictEqual(sourceRow.status, 'source');
+      assert.strictEqual(sourceRow.available, '3.4.0');
+    });
+    const batchUpdateSource = await req('POST', '/plugins/offline-market/api/batch', { action: 'update', names: ['remote-plugin'] });
+    ok('batch update of a source row downloads and installs from source', () => {
+      assert.strictEqual(batchUpdateSource.status, 200);
+      assert.strictEqual(batchUpdateSource.payload.okCount, 1);
+      assert.ok(String(ctx.lastInstall.spec).startsWith('file:/dir/remote-plugin-3.4.0.tgz'));
+      const state = JSON.parse(virtualFiles['/dir/.dsh-offline-market.json'].toString('utf8'));
+      assert.strictEqual(state.synced['remote-plugin'], '3.4.0');
+    });
+
+    ctx.pluginManager.removeBundle = async (name) => {
+      ctx.lastRemove = name;
+      return { application: 'applied', changed: true };
+    };
+    const batchRemove = await req('POST', '/plugins/offline-market/api/batch', { action: 'remove', names: ['demo-plugin'] });
+    ok('batch remove calls removeBundle and clears sidecar', () => {
+      assert.strictEqual(batchRemove.status, 200);
+      assert.strictEqual(batchRemove.payload.okCount, 1);
+      assert.strictEqual(ctx.lastRemove, 'demo-plugin');
+      const state = JSON.parse(virtualFiles['/dir/.dsh-offline-market.json'].toString('utf8'));
+      assert.ok(!state.sources['demo-plugin']);
+      assert.ok(!state.files['demo-plugin']);
+      assert.ok(!state.synced['demo-plugin']);
+    });
+
+    virtualFiles['/dir/other-2.0.0.tgz'] = makeTgz({ name: 'other-plugin', version: '2.0.0' });
+    const batchDeleteFile = await req('POST', '/plugins/offline-market/api/batch', { action: 'delete-file', names: ['other-plugin'] });
+    ok('batch delete-file removes the local tgz', () => {
+      assert.strictEqual(batchDeleteFile.status, 200);
+      assert.strictEqual(batchDeleteFile.payload.okCount, 1);
+      assert.ok(!virtualFiles['/dir/other-2.0.0.tgz']);
     });
 
     // -----------------------------------------------------------------------

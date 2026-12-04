@@ -421,6 +421,113 @@ export function apply(ctx, config) {
     return { ok: true, name, deleted }
   }
 
+  // Uninstall one installed bundle. Clears its sidecar records but keeps the
+  // local tgz so the package can be reinstalled from the list afterwards.
+  // Shared with /batch (Task 7).
+  async function runRemove(name) {
+    const payload = installPayload(await ctx.pluginManager.removeBundle(name))
+    if (payload.ok) {
+      updateState(currentDir(), (state) => {
+        if (state.sources) delete state.sources[name]
+        if (state.files) delete state.files[name]
+        if (state.synced) delete state.synced[name]
+      })
+    }
+    return { ...payload, name }
+  }
+
+  // Re-evaluate one row and apply the right update path. Shared with /batch.
+  async function runUpdateRow(name) {
+    const scanned = await collectBundles(ctx, config, scanOptions(false))
+    const row = (scanned.rows || []).find((r) => r.name === name)
+    if (!row) throw new Error('找不到插件：' + name)
+    if (row.status === 'current') return { ok: true, name, message: '已是最新，无需更新。' }
+
+    if (row.status === 'update' || row.status === 'install') {
+      if (!row.file) throw new Error('没有可用的本地 tgz 文件。')
+      const payload = installPayload(await ctx.pluginManager.installBundle(fileSpec(row.file), { enabled: true }))
+      if (payload.ok) await recordFile(name, row.file)
+      return { ...payload, name, via: 'local', file: row.file, message: payload.ok ? '已从本地 tgz 安装。' : payload.error }
+    }
+
+    // source / registry rows mirror the /upgrade route's decision tree. These
+    // are the only branches that have no direct equivalent outside that route.
+    const dir = currentDir()
+    const source = dir ? readState(dir).sources[name] : null
+    if (!source) {
+      const registry = currentRegistry()
+      let list
+      try { list = await ctx.pluginManager.listVersions(name, { registry }) }
+      catch (error) { return { ok: false, name, error: String((error && error.message) || error) } }
+      if (!list || list.status !== 'listed') {
+        return { ok: false, name, error: (list && list.reason) || '无法从 npm 源读取版本。' }
+      }
+      let newest = null
+      for (const item of list.versions || []) {
+        if (!newest || compareVersions(item.version, newest) > 0) newest = item.version
+      }
+      if (!newest || (row.installed && compareVersions(newest, row.installed) <= 0)) {
+        return { ok: true, name, upToDate: true, via: 'registry',
+          message: '来自 npm 源的版本不高于已安装的 ' + row.installed + '，无需更新。' }
+      }
+      const requestId = 'offline-market-upgrade-' + Date.now()
+      const result = await ctx.pluginManager.updateBundle(name, newest, { registry, requestId })
+      const payload = installPayload(result && result.result)
+      return { ...payload, name, via: 'registry', fromVersion: (result && result.from) || row.installed,
+        message: payload.ok ? '已从 npm 源更新。' : payload.error }
+    }
+
+    if (!dir) throw Object.assign(new Error('尚未配置 tgz 目录，无法下载新版本。'), { status: 400 })
+    let downloaded
+    try { downloaded = await downloadTgz(source, dir) }
+    catch (error) { return { ok: false, name, error: '下载失败：' + String((error && error.message) || error) } }
+    if (!downloaded.name || !downloaded.version) {
+      return { ok: false, name, error: '下载到的文件里找不到 package.json，无法确认版本。' }
+    }
+    if (row.installed && compareVersions(downloaded.version, row.installed) <= 0) {
+      await recordSynced(name, row.installed)
+      return { ok: true, name, upToDate: true, via: 'source',
+        message: '来源提供 ' + downloaded.version + '，不高于已安装的 ' + row.installed + '，无需更新。' }
+    }
+    const requestId = 'offline-market-upgrade-' + Date.now()
+    const payload = installPayload(await ctx.pluginManager.installBundle(
+      fileSpec(downloaded.path), { enabled: true, requestId }
+    ))
+    const deleted = []
+    if (payload.ok) {
+      const state = readState(dir)
+      const old = state.files[name]
+      if (old && norm(old) !== norm(downloaded.path)) {
+        try { unlinkSync(old); deleted.push(norm(old)) } catch { /* already gone */ }
+      }
+      try {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          if (!entry.isFile() || !/\.tgz$/i.test(entry.name)) continue
+          const file = join(dir, entry.name)
+          if (norm(file) === norm(downloaded.path)) continue
+          let meta
+          try { meta = readTgzFile(file) } catch { continue }
+          if (meta.name === name && compareVersions(meta.version, downloaded.version) < 0) {
+            try { unlinkSync(file); deleted.push(norm(file)) } catch { /* ignore */ }
+          }
+        }
+      } catch { /* ignore */ }
+      await recordFile(name, downloaded.path)
+      await recordSynced(name, downloaded.version)
+    }
+    return { ...payload, name, via: 'source', downloaded, deleted, fromVersion: row.installed,
+      message: payload.ok ? '已更新。' : payload.error }
+  }
+
+  // Shared action table for /batch. Defined after runUpdateRow.
+  const ACTIONS = {
+    update: (name) => runUpdateRow(name),
+    enable: (name) => runEnable(name, true),
+    disable: (name) => runEnable(name, false),
+    'delete-file': (name) => runDeleteFile(name),
+    remove: (name) => runRemove(name),
+  }
+
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: API_PREFIX,
@@ -694,15 +801,39 @@ export function apply(ctx, config) {
           const body = await readJson(request)
           const name = String(body.name || '').trim()
           if (!name) return send(400, { ok: false, error: '缺少插件名称。' })
-          const payload = installPayload(await ctx.pluginManager.removeBundle(name))
-          if (payload.ok) {
-            updateState(currentDir(), (state) => {
-              if (state.sources) delete state.sources[name]
-              if (state.files) delete state.files[name]
-              if (state.synced) delete state.synced[name]
-            })
+          return send(200, await runRemove(name))
+        }
+
+        // Sequential batch actions. Each row is reported individually; a failed
+        // row never stops the remaining ones. Self-protection is replicated here
+        // because /batch calls runEnable directly, bypassing the /enable guard.
+        if (route === '/batch' && method === 'POST') {
+          const body = await readJson(request)
+          const action = String(body.action || '')
+          if (!Object.prototype.hasOwnProperty.call(ACTIONS, action)) {
+            return send(400, { ok: false, error: '未知的批量操作：' + action })
           }
-          return send(200, { ...payload, name })
+          if (!Array.isArray(body.names) || body.names.length === 0) {
+            return send(400, { ok: false, error: 'names 必须是非空数组。' })
+          }
+          const results = []
+          for (const entry of body.names) {
+            const name = String(entry || '').trim()
+            try {
+              if (name === 'dsh-offline-market') {
+                throw new Error('不能在本插件自己的页面里启用或禁用 dsh-offline-market。')
+              }
+              const outcome = await ACTIONS[action](name)
+              results.push({ name, ok: outcome && outcome.ok !== false,
+                message: (outcome && outcome.message) || '' })
+            } catch (e) {
+              results.push({ name, ok: false, message: String((e && e.message) || e) })
+            }
+          }
+          const okCount = results.filter((r) => r.ok).length
+          return send(200, {
+            ok: true, action, okCount, failCount: results.length - okCount, results,
+          })
         }
 
         return send(404, { ok: false, error: 'unknown path ' + route })
