@@ -775,6 +775,23 @@ const fetchStub = async (url) => {
       assert.strictEqual((clientSrc.match(/className: 'om-btn om-btn-outline'/g) || []).length, 4,
         'all four outline buttons inherit om-btn layout and disabled styling');
     });
+    ok('toolbar has select-all, search and five batch buttons in order', () => {
+      const order = ['全选', '按插件名称搜索', '批量更新', '批量启用', '批量禁用', '批量删除文件', '批量卸载'];
+      let cursor = -1;
+      for (const label of order) {
+        const at = clientSrc.indexOf(label, cursor + 1);
+        assert.ok(at > cursor, label + ' out of order');
+        cursor = at;
+      }
+    });
+    ok('batch actions post to /batch', () => {
+      assert.ok(/'\/batch'/.test(clientSrc));
+      assert.ok(/action: action, names: names/.test(clientSrc));
+    });
+    ok('select-all checkbox reflects indeterminate state', () => {
+      assert.ok(/indeterminate/.test(clientSrc));
+      assert.ok(/const \[selected, setSelected\] = useState\(\(\) => new Set\(\)\)/.test(clientSrc));
+    });
     ok('client.js syntax valid', () => { new Function(clientSrc.replace(/^window\.__ModuleLoader__\.load\(/, 'return (').replace(/\}\);\s*$/, '};')); });
 
     console.log('\n' + passed + ' passed, ' + failed + ' failed');

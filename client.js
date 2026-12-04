@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory: function (require) {
     const React = require('react')
     const h = React.createElement
-    const { useState, useEffect, useCallback } = React
+    const { useState, useEffect, useCallback, useRef } = React
 
     const TAG_ID = 'dsh-offline-market'
     const API = '/plugins/offline-market/api'
@@ -90,6 +90,9 @@ window.__ModuleLoader__.load({
       const [installingUrl, setInstallingUrl] = useState(false)
       const [busyName, setBusyName] = useState('')
       const [query, setQuery] = useState('')
+      const [selected, setSelected] = useState(() => new Set())
+      const [batchBusy, setBatchBusy] = useState(false)
+      const selectAllRef = useRef(null)
       const [msg, setMsg] = useState('')
       const [msgKind, setMsgKind] = useState('')
 
@@ -317,6 +320,72 @@ window.__ModuleLoader__.load({
       const visibleRows = keyword
         ? rows.filter((r) => String(r.name || '').toLowerCase().indexOf(keyword) !== -1)
         : rows
+      const chosen = rows.filter((r) => selected.has(r.name))
+      const canUpdate = chosen.some((r) => ['update', 'source', 'registry'].includes(r.status))
+      const canEnable = chosen.some((r) => !r.enabled)
+      const canDisable = chosen.some((r) => r.enabled)
+      const canDeleteFile = chosen.some((r) => !!r.basename)
+      const canRemove = chosen.some((r) => r.installed && r.removable)
+      const allChecked = rows.length > 0 && chosen.length === rows.length
+      const someChecked = chosen.length > 0 && !allChecked
+
+      useEffect(() => {
+        const el = selectAllRef.current
+        if (el) el.indeterminate = someChecked
+      }, [someChecked])
+
+      const toggleSelect = useCallback((name) => {
+        setSelected((prev) => {
+          const next = new Set(prev)
+          if (next.has(name)) next.delete(name)
+          else next.add(name)
+          return next
+        })
+      }, [])
+
+      const toggleSelectAll = useCallback(() => {
+        setSelected(allChecked ? new Set() : new Set(rows.map((r) => r.name)))
+      }, [rows, allChecked])
+
+      const runBatch = useCallback(async (action) => {
+        const names = rows.filter((r) => selected.has(r.name)).map((r) => r.name)
+        if (!names.length || batchBusy) return
+        const label = {
+          update: '更新',
+          enable: '启用',
+          disable: '禁用',
+          'delete-file': '删除文件',
+          remove: '卸载',
+        }[action]
+        setBatchBusy(true)
+        setMsg('')
+        try {
+          const result = await api('/batch', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: action, names: names }),
+          })
+          const okCount = result.okCount || 0
+          const failCount = result.failCount || 0
+          const summary = '批量' + label + '：成功 ' + okCount + ' 个' +
+            (failCount ? '，失败 ' + failCount + ' 个' : '') + '。'
+          if (failCount) {
+            const failed = (result.results || []).find((r) => r && !r.ok)
+            setMsg(summary + (failed && failed.message ? ' ' + failed.message : ''))
+            setMsgKind('err')
+          } else {
+            setMsg(summary)
+            setMsgKind('ok')
+          }
+          setSelected(new Set())
+          await refresh()
+        } catch (error) {
+          setMsg('批量' + label + '失败：' + String((error && error.message) || error))
+          setMsgKind('err')
+        } finally {
+          setBatchBusy(false)
+        }
+      }, [rows, selected, batchBusy, refresh])
 
       return h('div', { className: 'om-wrap' },
         h('div', { className: 'om-head' },
@@ -407,11 +476,15 @@ window.__ModuleLoader__.load({
         msg ? h('div', { className: 'om-msg ' + (msgKind === 'ok' ? 'om-msg-ok' : 'om-msg-err'), role: 'status' }, msg) : null,
 
         h('div', { className: 'om-toolbar' },
-          h('div', { className: 'om-sub om-toolbar-stat' },
-            '扫描 ' + scanned + ' 个 tgz' + (skipped ? '，跳过 ' + skipped + ' 个无效文件' : '') +
-            ' · 可更新 ' + updateCount + ' · 可安装 ' + installCount +
-            (dir ? ' · 读取 ' + stats.ms + 'ms（检查 ' + stats.checked + ' 个 · 缓存命中 ' + stats.cached + '）' : '') +
-            (keyword ? ' · 匹配 ' + visibleRows.length : '')
+          h('label', { className: 'om-select-all' },
+            h('input', {
+              type: 'checkbox', ref: selectAllRef,
+              checked: allChecked,
+              disabled: rows.length === 0,
+              onChange: toggleSelectAll,
+              'aria-label': '全选',
+            }),
+            '全选'
           ),
           h('input', {
             className: 'om-input om-search',
@@ -420,7 +493,33 @@ window.__ModuleLoader__.load({
             'aria-label': '按插件名称搜索',
             onChange: (event) => setQuery(event.target.value),
             onKeyDown: (event) => { if (event.key === 'Escape') setQuery('') },
-          })
+          }),
+          h('p', { className: 'om-sub om-toolbar-stat' },
+            '扫描 ' + scanned + ' 个 tgz' + (skipped ? '，跳过 ' + skipped + ' 个无效文件' : '') +
+            ' · 可更新 ' + updateCount + ' · 可安装 ' + installCount +
+            (dir ? ' · 读取 ' + stats.ms + 'ms（检查 ' + stats.checked + ' 个 · 缓存命中 ' + stats.cached + '）' : '') +
+            (keyword ? ' · 匹配 ' + visibleRows.length : '')
+          ),
+          h('button', {
+            type: 'button', className: 'om-btn om-batch om-batch-update',
+            disabled: batchBusy || !canUpdate, onClick: () => runBatch('update'),
+          }, '批量更新'),
+          h('button', {
+            type: 'button', className: 'om-btn om-batch om-batch-enable',
+            disabled: batchBusy || !canEnable, onClick: () => runBatch('enable'),
+          }, '批量启用'),
+          h('button', {
+            type: 'button', className: 'om-btn om-batch om-batch-disable',
+            disabled: batchBusy || !canDisable, onClick: () => runBatch('disable'),
+          }, '批量禁用'),
+          h('button', {
+            type: 'button', className: 'om-btn om-batch om-batch-delete-file',
+            disabled: batchBusy || !canDeleteFile, onClick: () => runBatch('delete-file'),
+          }, '批量删除文件'),
+          h('button', {
+            type: 'button', className: 'om-btn om-batch om-batch-remove',
+            disabled: batchBusy || !canRemove, onClick: () => runBatch('remove'),
+          }, '批量卸载')
         ),
 
         loading
