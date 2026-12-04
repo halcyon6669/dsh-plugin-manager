@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Offline Updates / Install",
+    "title": "Offline Plugin Market",
     "description": "Install or update plugins from local .tgz files; remote tgz is downloaded locally first so the source shows a local path.",
     "detail": "docs/DETAIL.md"
   }
