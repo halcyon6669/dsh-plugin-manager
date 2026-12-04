@@ -26,7 +26,7 @@ function statePath(dir) {
 }
 
 function readState(dir) {
-  if (!dir) return { sources: {}, files: {}, synced: {} }
+  if (!dir) return { sources: {}, files: {}, synced: {}, ignored: {} }
   try {
     const raw = JSON.parse(readFileSync(statePath(dir), 'utf8'))
     return {
@@ -34,9 +34,10 @@ function readState(dir) {
       files: raw.files && typeof raw.files === 'object' ? raw.files : {},
       // version last downloaded from (and installed alongside) a remembered source
       synced: raw.synced && typeof raw.synced === 'object' ? raw.synced : {},
+      ignored: raw.ignored && typeof raw.ignored === 'object' ? raw.ignored : {},
     }
   } catch {
-    return { sources: {}, files: {}, synced: {} }
+    return { sources: {}, files: {}, synced: {}, ignored: {} }
   }
 }
 
@@ -153,21 +154,6 @@ async function downloadTgz(url, dir) {
   return { path: dest, filename, name: meta ? meta.name : null, version: meta ? meta.version : null }
 }
 
-/** Peek at a source URL's current version without writing anything to disk.
- *  Used by the top-level 刷新 so "有更新" reflects what the source serves now. */
-async function peekSourceVersion(url) {
-  if (!url || !/^https?:\/\//i.test(url)) return null
-  try {
-    const res = await fetch(url)
-    if (!res || res.ok === false) return null
-    const buffer = Buffer.from(await res.arrayBuffer())
-    const meta = readPackageJsonFromTgz(buffer)
-    return meta && meta.version ? meta.version : null
-  } catch {
-    return null
-  }
-}
-
 // ---------- helpers ----------
 
 async function readJson(request) {
@@ -195,110 +181,98 @@ function installPayload(result) {
 
 // ---------- scan ----------
 
-async function collectBundles(ctx, config) {
+/** Build one row from a BundleInfo and the scanned local state.
+ *  options.check is a Task 6 hook; Task 1 passes it through unused. */
+async function buildRow(bundle, state, options) {
+  const name = bundle.name
+  const local = state.newest.get(name) || null
+  const localNewer = local && compareVersions(local.version, bundle.version) > 0
+  return {
+    row: {
+      name, installed: bundle.version,
+      available: local ? local.version : null,
+      file: local ? local.file : null,
+      basename: local ? basename(local.file) : '',
+      spec: local ? fileSpec(local.file) : '',
+      status: localNewer ? 'update' : 'current',
+      enabled: !!bundle.enabled,
+      removable: !!bundle.removable,
+      source: state.sources[name] || null,
+      ignored: !!state.ignored[name],
+    },
+    cached: false,
+  }
+}
+
+async function collectBundles(ctx, config, options) {
+  const started = Date.now()
   const dir = String((config && config.tgzDir) || '').trim()
-  if (!dir) return { configured: false, dir: '', rows: [], count: 0, scanned: 0, skipped: 0, sources: {} }
-
-  const { sources, synced } = readState(dir)
-  const bundles = await ctx.pluginManager.listBundles()
-  const installed = new Map()
-  for (const bundle of bundles) {
-    if (bundle.installed && bundle.name && bundle.version) {
-      installed.set(bundle.name, bundle.version)
-    }
-  }
-
-  let entries = []
-  try {
-    entries = readdirSync(dir, { withFileTypes: true })
-  } catch (error) {
-    return {
-      configured: true, dir, rows: [], count: 0, scanned: 0, skipped: 0, sources,
-      error: String((error && error.message) || error),
-    }
-  }
-
-  const newest = new Map()
+  const raw = dir ? readState(dir) : {}
+  const state = { sources: raw.sources || {}, files: raw.files || {},
+    synced: raw.synced || {}, ignored: raw.ignored || {}, newest: new Map() }
   let scanned = 0
   let skipped = 0
-  for (const entry of entries) {
-    if (!entry.isFile() || !/\.tgz$/i.test(entry.name)) continue
-    scanned++
-    const file = join(dir, entry.name)
+  if (dir) {
+    let entries = []
     try {
-      const meta = readTgzFile(file)
-      const previous = newest.get(meta.name)
-      if (!previous || compareVersions(meta.version, previous.version) > 0) {
-        newest.set(meta.name, { name: meta.name, version: meta.version, file })
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch (error) {
+      return {
+        configured: true, dir, rows: [], count: 0, scanned: 0, skipped: 0, sources: state.sources,
+        stats: { ms: Date.now() - started, checked: 0, cached: 0 },
+        error: String((error && error.message) || error),
       }
-    } catch {
-      skipped++
+    }
+    for (const entry of entries) {
+      if (!entry.isFile() || !/\.tgz$/i.test(entry.name)) continue
+      scanned++
+      const file = join(dir, entry.name)
+      try {
+        const meta = readTgzFile(file)
+        const previous = state.newest.get(meta.name)
+        if (!previous || compareVersions(meta.version, previous.version) > 0) {
+          state.newest.set(meta.name, { name: meta.name, version: meta.version, file })
+        }
+      } catch {
+        skipped++
+      }
     }
   }
 
-  const rows = []
-  // Installed plugins. The top-level 刷新 re-checks each remembered source URL,
-  // so an "更新" button appears only when that source actually serves a newer
-  // version (or a newer local tgz exists). Otherwise the row is shown as "已最新"
-  // with no action button at all.
-  for (const [name, version] of installed) {
-    const source = typeof sources[name] === 'string' && sources[name] ? sources[name] : null
-    const local = newest.get(name) || null
-    const localNewer = local && compareVersions(local.version, version) > 0
-    if (localNewer) {
+  const bundles = await ctx.pluginManager.listBundles()
+  const rows = [], seen = new Set()
+  let checked = 0, cached = 0
+  for (const bundle of bundles || []) {
+    if (!bundle || !bundle.installed || !bundle.name || !bundle.version) continue
+    if (bundle.availability === 'installation') continue
+    if (bundle.name === 'dsh-offline-market') continue
+    seen.add(bundle.name)
+    checked += 1
+    try {
+      const built = await buildRow(bundle, state, options)
+      if (built.cached) cached += 1
+      rows.push(built.row)
+    } catch {
+      // collectBundles never throws: one bad row falls back to a minimal current row.
       rows.push({
-        name, installed: version, available: local.version,
-        file: local.file, basename: basename(local.file), spec: fileSpec(local.file),
-        status: 'update', source,
-      })
-      continue
-    }
-    if (source) {
-      // Refresh performs the source check: peek what the URL serves right now.
-      const sourceVersion = await peekSourceVersion(source)
-      if (sourceVersion && compareVersions(sourceVersion, version) > 0) {
-        rows.push({
-          name, installed: version, available: sourceVersion,
-          file: local ? local.file : null,
-          basename: local ? basename(local.file) : '',
-          spec: local ? fileSpec(local.file) : '',
-          status: 'source', source,
-        })
-      } else {
-        rows.push({
-          name, installed: version,
-          available: local ? local.version : null,
-          file: local ? local.file : null,
-          basename: local ? basename(local.file) : '',
-          spec: local ? fileSpec(local.file) : '',
-          status: 'current', source,
-        })
-      }
-      continue
-    }
-    if (local) {
-      // Local tgz present but not newer than installed — nothing to do.
-      rows.push({
-        name, installed: version,
-        available: local.version,
-        file: local.file, basename: basename(local.file), spec: fileSpec(local.file),
-        status: 'current', source: null,
+        name: bundle.name, installed: bundle.version, available: null,
+        file: null, basename: '', spec: '', status: 'current',
+        enabled: !!bundle.enabled, removable: !!bundle.removable,
+        source: state.sources[bundle.name] || null, ignored: !!state.ignored[bundle.name],
       })
     }
-    // No source and no local tgz: a plain installed plugin stays hidden.
   }
-  // Local tgz for packages not currently installed.
-  for (const [name, info] of newest) {
-    if (installed.has(name)) continue
-    rows.push({
-      name, installed: null, available: info.version,
-      file: info.file, basename: basename(info.file), spec: fileSpec(info.file),
-      status: 'install', source: sources[name] || null,
-    })
+  for (const [name, info] of state.newest) {
+    if (seen.has(name)) continue
+    rows.push({ name, installed: null, available: info.version, file: info.file,
+      basename: basename(info.file), spec: fileSpec(info.file),
+      status: 'install', enabled: false, removable: false,
+      source: state.sources[name] || null, ignored: !!state.ignored[name] })
   }
-  const rank = { source: 0, update: 1, install: 2, current: 3 }
+  const rank = { source: 0, registry: 0, update: 1, install: 2, current: 3 }
   rows.sort((a, b) => (rank[a.status] - rank[b.status]) || a.name.localeCompare(b.name))
-  return { configured: true, dir, rows, count: rows.length, scanned, skipped, sources }
+  return { configured: !!dir, dir, rows, count: rows.length, scanned, skipped,
+    sources: state.sources, stats: { ms: Date.now() - started, checked, cached } }
 }
 
 // ---------- host service ----------
@@ -338,10 +312,12 @@ export function apply(ctx, config) {
 
       try {
         if (route === '/bundles' && method === 'GET') {
-          return send(200, { ok: true, ...(await collectBundles(ctx, config)) })
+          const force = new URL(request.url, 'http://localhost').searchParams.get('force') === '1'
+          return send(200, { ok: true, ...(await collectBundles(ctx, config, { force })) })
         }
         if (route === '/updates' && method === 'GET') {
-          const scanned = await collectBundles(ctx, config)
+          const force = new URL(request.url, 'http://localhost').searchParams.get('force') === '1'
+          const scanned = await collectBundles(ctx, config, { force })
           const rows = (scanned.rows || []).filter((row) => row.status === 'update')
           return send(200, {
             ok: true, configured: scanned.configured, dir: scanned.dir, rows, count: rows.length,

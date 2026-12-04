@@ -114,8 +114,10 @@ const fetchStub = async (url) => {
 
     const routes = {};
     const bundlesData = [
-      { name: 'demo-plugin', version: '1.0.0', installed: true },
-      { name: 'fresh-plugin', version: '0.1.0', installed: true },
+      { name: 'demo-plugin', version: '1.0.0', installed: true, availability: 'profile', enabled: true, removable: true },
+      { name: 'fresh-plugin', version: '0.1.0', installed: true, availability: 'profile', enabled: true, removable: true },
+      { name: 'dsh-offline-market', version: '1.1.0', installed: true, availability: 'profile', enabled: true, removable: true },
+      { name: 'dsh-base', version: '0.0.1', installed: true, availability: 'installation', enabled: true, removable: false },
     ];
     const ctx = {
       pluginManager: {
@@ -164,8 +166,29 @@ const fetchStub = async (url) => {
       assert.ok(row, 'other-plugin present');
       assert.strictEqual(row.status, 'install');
     });
-    ok('does not list installed plugin with no tgz and no source', () => {
-      assert.ok(!bundles.payload.rows.some(r => r.name === 'fresh-plugin'));
+    ok('lists installed plugin with no tgz and no source as current', () => {
+      const row = bundles.payload.rows.find(r => r.name === 'fresh-plugin');
+      assert.ok(row, 'fresh-plugin must be listed');
+      assert.strictEqual(row.status, 'current');
+      assert.strictEqual(row.installed, '0.1.0');
+      assert.strictEqual(row.basename, '');
+      assert.strictEqual(row.spec, '');
+    });
+    ok('rows carry enabled and removable from listBundles', () => {
+      const row = bundles.payload.rows.find(r => r.name === 'demo-plugin');
+      assert.strictEqual(row.enabled, true);
+      assert.strictEqual(typeof row.removable, 'boolean');
+    });
+    ok('never lists itself or installation-provided bundles', () => {
+      const names = bundles.payload.rows.map(r => r.name);
+      assert.ok(!names.includes('dsh-offline-market'), 'must not list itself');
+      assert.ok(!names.includes('dsh-base'), 'must not list installation bundles');
+    });
+    ok('reports scan stats with ms/checked/cached', () => {
+      const s = bundles.payload.stats;
+      assert.strictEqual(typeof s.ms, 'number');
+      assert.strictEqual(s.checked, 2);   // demo + fresh; self and installation are excluded
+      assert.strictEqual(s.cached, 0);
     });
     ok('skips broken tgz and scans 5', () => {
       assert.strictEqual(bundles.payload.skipped, 1);
@@ -237,9 +260,10 @@ const fetchStub = async (url) => {
       { method: 'GET', url: '/plugins/offline-market/api/bundles', async *[Symbol.asyncIterator](){} },
       { writeHead(){}, end(t){ unconf = JSON.parse(t); } }
     );
-    ok('unconfigured dir returns configured:false with 0 rows', () => {
+    ok('unconfigured dir returns configured:false with installed profile rows', () => {
       assert.strictEqual(unconf.configured, false);
-      assert.strictEqual(unconf.count, 0);
+      assert.strictEqual(unconf.count, 2);
+      assert.ok(unconf.rows.some(r => r.name === 'fresh-plugin' && r.status === 'current'));
     });
 
     // --- POST /install-url: remote tgz with dir → download, local install, remember source ---
