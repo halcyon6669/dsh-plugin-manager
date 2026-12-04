@@ -13,10 +13,11 @@ window.__ModuleLoader__.load({
 .om-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .om-title{margin:0;font-size:16px;font-weight:600}
 .om-sub{margin:4px 0 0;color:var(--dsw-alias-label-secondary);font-size:12px}
-.om-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.om-toolbar-stat{margin:0;flex:1;min-width:0}
+.om-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.om-toolbar-stat{margin:0}
 .om-card{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
 .om-card-title{font-weight:600}
+.om-dir{flex:none;display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-1)}
 .om-rowline{display:flex;gap:8px;align-items:center}
 .om-dir-path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
 .om-input{flex:1;min-width:0;padding:7px 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit}
@@ -30,15 +31,17 @@ window.__ModuleLoader__.load({
 .om-btn-outline:hover{opacity:.9}
 .om-btn-ghost{background:transparent;border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
 .om-btn-ghost:hover{opacity:.9}
-/* Batch toolbar + row actions: outlined buttons colored by state token. */
-.om-batch{background:transparent;border:1px solid currentColor}
-.om-batch-update{color:var(--dsw-alias-brand-primary)}
-.om-batch-enable{color:var(--dsw-alias-state-success-primary)}
-.om-batch-disable{color:var(--dsw-alias-state-idle-primary)}
-.om-batch-delete-file{color:var(--dsw-alias-state-warn-primary)}
-.om-batch-remove{color:var(--dsw-alias-state-error-primary)}
+/* Batch toolbar: the two safe actions are filled, the destructive ones are
+   tinted outlines. The base .om-batch rule must not touch background/border,
+   because a single-class rule here would override .om-btn; only colour is set. */
+.om-batch:hover{opacity:.9}
+.om-batch-update{background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-base);border-color:var(--dsw-alias-label-primary)}
+.om-batch-enable{background:var(--dsw-alias-state-success-primary);color:var(--dsw-alias-bg-base);border-color:var(--dsw-alias-state-success-primary)}
+.om-batch-disable{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-idle-primary);border-color:var(--dsw-alias-state-idle-primary)}
+.om-batch-delete-file{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
+.om-batch-remove{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
 .om-actions{display:flex;gap:8px;flex:none;flex-wrap:wrap}
-.om-actions .om-btn{background:transparent;border:1px solid currentColor}
+.om-actions .om-btn{background:var(--dsw-alias-bg-layer-2);border-color:currentColor}
 .om-btn-danger{color:var(--dsw-alias-state-warn-primary)}
 .om-btn-update{color:var(--dsw-alias-brand-primary)}
 .om-btn-ignore{color:var(--dsw-alias-state-warn-primary)}
@@ -47,12 +50,19 @@ window.__ModuleLoader__.load({
 .om-list{display:flex;flex-direction:column;gap:8px}
 .om-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
 .om-row-check{flex:none;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
+.om-select-all{flex:none;display:flex;align-items:center;gap:6px;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer;white-space:nowrap}
 .om-name{font-weight:600;word-break:break-all}
 .om-ver{margin-top:3px;color:var(--dsw-alias-label-secondary);font-size:12px}
 .om-file{margin-top:2px;color:var(--dsw-alias-label-secondary);font-size:11px;word-break:break-all}
 .om-capsule{display:inline-block;margin-left:8px;padding:1px 6px;border-radius:10px;font-size:11px;border:1px solid currentColor;color:var(--dsw-alias-label-secondary)}
 .om-capsule-update{color:var(--dsw-alias-state-warn-primary)}
 .om-capsule-install{color:var(--dsw-alias-state-success-primary)}
+/* Tinted variants layered on top of the capsule so each state reads as a chip
+   fill rather than bare text. */
+.om-tag{background:var(--dsw-alias-bg-layer-2);border-color:currentColor}
+.om-tag-update{color:var(--dsw-alias-state-warn-primary)}
+.om-tag-source{color:var(--dsw-alias-brand-primary)}
+.om-tag-install{color:var(--dsw-alias-state-success-primary)}
 .om-empty{padding:22px;text-align:center;color:var(--dsw-alias-label-secondary);border:1px dashed var(--dsw-alias-border-l2);border-radius:8px}
 .om-msg{padding:8px 10px;border-radius:6px;background:var(--dsw-alias-bg-layer-2);font-size:12px;word-break:break-all}
 .om-msg-ok{color:var(--dsw-alias-state-success-primary)}
@@ -580,6 +590,14 @@ window.__ModuleLoader__.load({
 
         msg ? h('div', { className: 'om-msg ' + (msgKind === 'ok' ? 'om-msg-ok' : 'om-msg-err'), role: 'status' }, msg) : null,
 
+        // 统计行独立一行，位于工具栏上方（参考图：扫描结果不与按钮抢宽度）。
+        h('p', { className: 'om-sub om-toolbar-stat' },
+          '扫描 ' + scanned + ' 个 tgz' + (skipped ? '，跳过 ' + skipped + ' 个无效文件' : '') +
+          ' · 可更新 ' + updateCount + ' · 可安装 ' + installCount +
+          (dir ? ' · 读取 ' + stats.ms + 'ms（检查 ' + stats.checked + ' 个 · 缓存命中 ' + stats.cached + '）' : '') +
+          (keyword ? ' · 匹配 ' + visibleRows.length : '')
+        ),
+
         h('div', { className: 'om-toolbar' },
           h('label', { className: 'om-select-all' },
             h('input', {
@@ -599,12 +617,6 @@ window.__ModuleLoader__.load({
             onChange: (event) => setQuery(event.target.value),
             onKeyDown: (event) => { if (event.key === 'Escape') setQuery('') },
           }),
-          h('p', { className: 'om-sub om-toolbar-stat' },
-            '扫描 ' + scanned + ' 个 tgz' + (skipped ? '，跳过 ' + skipped + ' 个无效文件' : '') +
-            ' · 可更新 ' + updateCount + ' · 可安装 ' + installCount +
-            (dir ? ' · 读取 ' + stats.ms + 'ms（检查 ' + stats.checked + ' 个 · 缓存命中 ' + stats.cached + '）' : '') +
-            (keyword ? ' · 匹配 ' + visibleRows.length : '')
-          ),
           h('button', {
             type: 'button', className: 'om-btn om-batch om-batch-update',
             disabled: batchBusy || !canUpdate, onClick: () => runBatch('update'),

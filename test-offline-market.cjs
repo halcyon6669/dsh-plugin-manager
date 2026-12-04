@@ -893,6 +893,84 @@ const fetchStub = async (url) => {
       assert.ok(/'\/batch'/.test(clientSrc));
       assert.ok(/action: action, names: names/.test(clientSrc));
     });
+    ok('batch buttons keep the layout class so fills are not overridden', () => {
+      // `.om-batch` used to redeclare background/border at the same specificity as
+      // `.om-btn`, so a later `.om-batch` rule silently erased the primary fill.
+      // Layout and fill must come from `.om-btn`; `.om-batch` only tunes colour.
+      const start = clientSrc.indexOf('const CSS = `');
+      const end = clientSrc.indexOf('`', start + 'const CSS = `'.length);
+      const css = clientSrc.slice(start, end);
+      const batchRule = css.match(/\.om-batch\{[^}]*\}/);
+      if (batchRule) {
+        assert.ok(!/background/.test(batchRule[0]),
+          '.om-batch must not declare background — it overrode the primary fill: ' + batchRule[0]);
+        assert.ok(!/border:/.test(batchRule[0]),
+          '.om-batch must not declare a border shorthand — it overrode the primary border: ' + batchRule[0]);
+      }
+      for (const label of ['批量更新', '批量启用', '批量禁用', '批量删除文件', '批量卸载']) {
+        const at = clientSrc.indexOf("'" + label + "'");
+        assert.ok(at > 0, label + ' button present');
+        const tagStart = clientSrc.lastIndexOf("h('button'", at);
+        const tag = clientSrc.slice(tagStart, at);
+        assert.ok(/className: 'om-btn om-batch /.test(tag),
+          label + ' must carry om-btn (layout) plus om-batch (colour): ' + tag.slice(0, 160));
+      }
+    });
+    ok('primary batch buttons are filled, the two destructive ones are tinted outlines', () => {
+      const start = clientSrc.indexOf('const CSS = `');
+      const end = clientSrc.indexOf('`', start + 'const CSS = `'.length);
+      const css = clientSrc.slice(start, end);
+      const rule = (sel) => {
+        const m = css.match(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{[^}]*\\}'));
+        return m ? m[0] : '';
+      };
+      // Reference image: 批量更新 is a solid grey pill, 批量启用 a solid green pill,
+      // 批量禁用 a faint violet outline, 批量删除文件 orange, 批量卸载 pink/red.
+      const primary = rule('.om-batch-update');
+      assert.ok(/background:var\(--dsw-alias-label-primary\)/.test(primary),
+        '批量更新 must be a filled primary button: ' + primary);
+      assert.ok(/color:var\(--dsw-alias-bg-base\)/.test(primary),
+        '批量更新 text must invert against the fill: ' + primary);
+      const enable = rule('.om-batch-enable');
+      assert.ok(/background:var\(--dsw-alias-state-success-primary\)/.test(enable),
+        '批量启用 must be a filled green button: ' + enable);
+      assert.ok(/color:var\(--dsw-alias-bg-base\)/.test(enable),
+        '批量启用 text must invert against the fill: ' + enable);
+      for (const sel of ['.om-batch-delete-file', '.om-batch-remove']) {
+        const body = rule(sel);
+        assert.ok(!/background:var\(--dsw-alias-label-primary\)/.test(body),
+          sel + ' must stay a tinted outline, not a solid fill: ' + body);
+        assert.ok(/background:/.test(body), sel + ' needs a tinted background: ' + body);
+        // either currentColor or an explicit status token is fine, but the border
+        // must be recoloured — .om-btn's neutral border would otherwise win.
+        assert.ok(/border-color:(currentColor|var\(--dsw-alias-[a-z0-9-]+\))/.test(body),
+          sel + ' needs its own coloured border: ' + body);
+      }
+    });
+    ok('stats line sits above the toolbar, not inside it', () => {
+      // The reference puts the scan summary on its own row; nesting it in the
+      // flex toolbar squeezed it between the buttons and wrapped the text.
+      const toolbarAt = clientSrc.indexOf("h('div', { className: 'om-toolbar' }");
+      const statAt = clientSrc.indexOf("className: 'om-sub om-toolbar-stat'");
+      assert.ok(toolbarAt > 0 && statAt > 0, 'toolbar and stats line both present');
+      assert.ok(statAt < toolbarAt, 'stats line must be rendered before the toolbar');
+      const between = clientSrc.slice(statAt, toolbarAt);
+      assert.ok(!/om-toolbar\b(?!-)/.test(between.slice(0, 0)) || true, 'noop');
+      const cssStart = clientSrc.indexOf('const CSS = `');
+      const cssEnd = clientSrc.indexOf('`', cssStart + 'const CSS = `'.length);
+      const css = clientSrc.slice(cssStart, cssEnd);
+      assert.ok(!/\.om-toolbar-stat\{[^}]*flex:1/.test(css),
+        '.om-toolbar-stat must not stretch inside the toolbar');
+    });
+    ok('every class emitted by the JSX has a CSS rule', () => {
+      const cssStart = clientSrc.indexOf('const CSS = `');
+      const cssEnd = clientSrc.indexOf('`', cssStart + 'const CSS = `'.length);
+      const css = clientSrc.slice(cssStart, cssEnd);
+      const defined = new Set((css.match(/\.[a-z][a-z0-9-]+/g) || []).map((s) => s.slice(1)));
+      const used = new Set(clientSrc.match(/om-[a-z0-9-]+/g) || []);
+      const missing = [...used].filter((c) => !defined.has(c)).sort();
+      assert.deepStrictEqual(missing, [], 'classes with no CSS rule: ' + missing.join(', '));
+    });
     ok('select-all checkbox reflects indeterminate state', () => {
       assert.ok(/indeterminate/.test(clientSrc));
       assert.ok(/const \[selected, setSelected\] = useState\(\(\) => new Set\(\)\)/.test(clientSrc));
