@@ -496,8 +496,16 @@ window.__ModuleLoader__.load({
           const summary = '批量' + label + '：成功 ' + okCount + ' 个' +
             (failCount ? '，失败 ' + failCount + ' 个' : '') + '。'
           if (failCount) {
-            const failed = (result.results || []).find((r) => r && !r.ok)
-            setMsg(summary + (failed && failed.message ? ' ' + failed.message : ''))
+            // Every failure names its package: a bare reason such as
+            // "incompatible-version" does not say which row it belongs to.
+            // A reason that already quotes the package keeps its own wording.
+            const failures = (result.results || [])
+              .filter((r) => r && !r.ok)
+              .map((r) => {
+                const text = String(r.message || '失败').replace(/。$/, '')
+                return (text.includes(r.name) ? '' : r.name + '：') + text
+              })
+            setMsg(summary + ' ' + failures.join('；'))
             setMsgKind('err')
           } else {
             setMsg(summary)

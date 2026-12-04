@@ -52,7 +52,16 @@ ok('index.js has no forbidden bare imports', () => {
   assert.ok(!/from ['"]semver['"]/.test(hostSrc), 'must not import semver');
 });
 ok('index.js reads error.diagnostic (fixes bare operation-error)', () => {
-  assert.ok(/err\.diagnostic \|\| err\.message \|\| err\.code/.test(hostSrc));
+  // One helper now maps a ManagementError to user-facing text; every payload
+  // that can fail must go through it rather than re-implementing the fallback.
+  assert.ok(/function describeFailure\(err\)/.test(hostSrc), 'describeFailure missing');
+  assert.ok(/err\.diagnostic \|\| err\.message \|\| code/.test(hostSrc),
+    'describeFailure must fall back diagnostic -> message -> code');
+  assert.ok(/const detail = describeFailure\(result && result\.error\)/.test(hostSrc),
+    'installPayload must use describeFailure');
+  assert.ok(/const detail = describeFailure\(result && result\.error\)/.test(hostSrc));
+  assert.ok(!/err\.diagnostic \|\| err\.message \|\| err\.code/.test(hostSrc),
+    'no second copy of the fallback chain');
 });
 ok('index.js uses sidecar state instead of configEditor writes for source', () => {
   assert.ok(/STATE_FILE = '\.dsh-offline-market\.json'/.test(hostSrc));
@@ -461,6 +470,31 @@ const fetchStub = async (url) => {
       assert.strictEqual(failedInstall.payload.ok, false);
       assert.ok(/ERR_PNPM_FETCH_404/.test(failedInstall.payload.error), failedInstall.payload.error);
       assert.ok(!/^operation-error$/.test(failedInstall.payload.error));
+    });
+
+    // A compatibility refusal carries no diagnostic — only the code and the
+    // requirement list — so it must be spelled out instead of leaking the code.
+    ctx.pluginManager.installBundle = async () => ({
+      application: 'failed', changed: false,
+      error: {
+        code: 'incompatible-version',
+        incompatible: [{
+          name: 'dsh-better-sidebar', version: '0.34.0-alpha.3',
+          runtimeVersion: '0.2.2-rc.5',
+          requirements: { 'engines.dsh': '>=0.2.3-alpha.3 <0.3.0' },
+        }],
+      },
+    });
+    const incompatibleInstall = await req('POST', '/plugins/offline-market/api/install', { file: '/dir/demo-1.1.0.tgz' });
+    ok('an incompatible-version refusal explains itself instead of showing the code', () => {
+      const message = String(incompatibleInstall.payload.error || '');
+      assert.strictEqual(incompatibleInstall.payload.ok, false);
+      assert.ok(!/^incompatible-version$/.test(message), 'bare code leaked: ' + message);
+      assert.ok(/不兼容/.test(message), 'no plain-language reason: ' + message);
+      assert.ok(/0\.34\.0-alpha\.3/.test(message), 'refused version missing: ' + message);
+      assert.ok(/0\.2\.2-rc\.5/.test(message), 'runtime version missing: ' + message);
+      assert.ok(/engines\.dsh/.test(message), 'requirement missing: ' + message);
+      assert.ok(/禁用更新/.test(message), 'no way out offered: ' + message);
     });
 
     // Task 7 tests use the ordinary successful installer.
@@ -932,6 +966,47 @@ const fetchStub = async (url) => {
       });
     }
 
+    // --- a prerelease tag must never outrank a published stable release ---
+    // dsh-better-sidebar publishes latest=0.33.0 next to alpha=0.34.0-alpha.3.
+    // Offering the alpha turned a routine batch update into a string of
+    // `incompatible-version` refusals, because that alpha asks for a newer DSH
+    // runtime than the one actually running.
+    {
+      const stableRoutes = {};
+      const stableCtx = {
+        pluginManager: {
+          listBundles: async () => [
+            { name: 'stable-plugin', version: '0.32.0', installed: true,
+              availability: 'profile', enabled: true, removable: true },
+            { name: 'only-beta-plugin', version: '0.9.0', installed: true,
+              availability: 'profile', enabled: true, removable: true },
+          ],
+        },
+        configEditor: { edit: async () => {} },
+        fiber: { entry: {} }, get: () => undefined, effect: (fn) => fn(),
+        webServer: { register: ({ path, handler }) => { stableRoutes[path] = handler; return () => {}; } },
+      };
+      hostMod.apply(stableCtx, { tgzDir: '', registry: 'https://registry.test/' });
+      registry.tags['stable-plugin'] = { latest: '0.33.0', alpha: '0.34.0-alpha.3', beta: '0.34.0-beta.1' };
+      registry.tags['only-beta-plugin'] = { beta: '1.0.0-beta.1' };
+      const request = { method: 'GET', url: '/plugins/offline-market/api/bundles',
+        async *[Symbol.asyncIterator]() {} };
+      let payload;
+      const response = { writeHead: () => {}, end: (text) => { payload = JSON.parse(text); } };
+      await stableRoutes['/plugins/offline-market/api'](request, response);
+      const stableRow = payload.rows.find(r => r.name === 'stable-plugin');
+      const betaRow = payload.rows.find(r => r.name === 'only-beta-plugin');
+      ok('a published stable release outranks a newer prerelease tag', () => {
+        assert.strictEqual(stableRow.status, 'registry');
+        assert.strictEqual(stableRow.available, '0.33.0',
+          'offered ' + stableRow.available + ', which is a prerelease');
+      });
+      ok('a package with only prereleases still offers the newest one', () => {
+        assert.strictEqual(betaRow.status, 'registry');
+        assert.strictEqual(betaRow.available, '1.0.0-beta.1');
+      });
+    }
+
     // --- a hung registry lookup must not hang the whole scan ---
     {
       const hungRoutes = {};
@@ -1256,6 +1331,17 @@ const fetchStub = async (url) => {
     ok('destructive batch actions still require an explicit selection', () => {
       assert.ok(/const canRemove = chosen\.some/.test(clientSrc), 'remove needs a selection');
       assert.ok(/const canDeleteFile = chosen\.some/.test(clientSrc), 'delete-file needs a selection');
+    });
+    ok('batch failures name every package that failed, not just the first', () => {
+      const start = clientSrc.indexOf('const runBatch = useCallback(');
+      const end = clientSrc.indexOf('}, [rows, selected, batchBusy, refresh])', start);
+      const body = clientSrc.slice(start, end);
+      assert.ok(/\.filter\(\(r\) => r && !r\.ok\)/.test(body),
+        'all failed results must be collected');
+      assert.ok(/text\.includes\(r\.name\) \? '' : r\.name \+ '：'/.test(body),
+        'each failure must be prefixed with its package name unless it already names it');
+      assert.ok(!/\.find\(\(r\) => r && !r\.ok\)/.test(body),
+        'a single .find() drops every failure but the first');
     });
     ok('source and registry rows upgrade while other rows install locally', () => {
       assert.ok(/\['source', 'registry'\]\.includes\(row\.status\)/.test(clientSrc), 'upgrade routing');

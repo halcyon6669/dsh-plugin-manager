@@ -228,19 +228,46 @@ async function readJson(request) {
   return text ? JSON.parse(text) : {}
 }
 
+/** Turn a ManagementError into the sentence shown in the row's message.
+ *
+ * `incompatible-version` carries no `diagnostic` — only the code plus an
+ * `incompatible[]` list — so the bare code is all a naive fallback can show.
+ * Spell it out instead: which requirement the new version puts on the runtime
+ * we are running, and the two ways out of it.
+ */
+function describeFailure(err) {
+  if (!err) return ''
+  const code = err.code || ''
+  if (code === 'incompatible-version') {
+    const issues = Array.isArray(err.incompatible) ? err.incompatible : []
+    const detail = issues.map((issue) => {
+      const reqs = Object.entries(issue.requirements || {})
+        .map(([key, range]) => key + ' ' + range).join('、')
+      const runtime = issue.runtimeVersion ? '当前 DSH ' + issue.runtimeVersion : '当前 DSH'
+      return issue.name + (issue.version ? '@' + issue.version : '') +
+        ' 要求 ' + reqs + '，' + runtime + ' 不满足。'
+    }).join(' ')
+    return detail
+      ? '新版本与本机 DSH 不兼容：' + detail +
+        '请升级 DSH 后再更新，或用「禁用更新」跳过这个版本。'
+      : '新版本与本机 DSH 不兼容，请升级 DSH 后再更新，或用「禁用更新」跳过这个版本。'
+  }
+  const detail = err.diagnostic || err.message || code
+  return detail ? String(detail) : ''
+}
+
 /** Turn an installBundle ChangeResult into a clean API payload. */
 function installPayload(result) {
   const application = result && result.application
   const failed = !result || application === 'failed' || application === 'cancelled'
-  const err = result && result.error
-  const detail = err && (err.diagnostic || err.message || err.code)
+  const detail = describeFailure(result && result.error)
   return {
     ok: !failed,
     application,
     version: result && result.version,
     changed: result && result.changed,
     warnings: result && result.warnings,
-    error: failed ? (detail ? String(detail) : '安装过程出错，请检查 DSH 日志。') : undefined,
+    error: failed ? (detail || '安装过程出错，请检查 DSH 日志。') : undefined,
   }
 }
 
@@ -385,7 +412,7 @@ export function apply(ctx, config) {
   const currentDir = () => String((config && config.tgzDir) || '').trim()
   const currentRegistry = () => String((config && config.registry) || '').trim() || null
 
-  /** Highest version advertised by a registry's dist-tags, or null.
+  /** Read one host's `/-/package/<name>/dist-tags` document.
    *
    * The plugin manager's listVersions spawns `pnpm view`, which downloads the
    * whole packument and then fetches a manifest per version: 16-80 s per
@@ -414,13 +441,23 @@ export function apply(ctx, config) {
     }
   }
 
+  /** Highest version advertised by a registry's dist-tags, or null.
+   *
+   * Stable releases win: a `next`/`alpha`/`beta` tag is often a prerelease built
+   * against a newer runtime than the one running here, and offering it turns a
+   * routine update into an `incompatible-version` refusal. The prerelease is
+   * only offered when the package publishes nothing but prereleases.
+   */
   function newestTag(tags) {
+    let stable = null
     let newest = null
     for (const version of Object.values(tags)) {
       if (typeof version !== 'string') continue
       if (!newest || compareVersions(version, newest) > 0) newest = version
+      if (version.includes('-')) continue
+      if (!stable || compareVersions(version, stable) > 0) stable = version
     }
-    return newest
+    return stable || newest
   }
 
   /** Query the configured registry, or try the two public ones when unset. */
@@ -494,8 +531,7 @@ export function apply(ctx, config) {
   async function runEnable(name, enabled) {
     const result = await ctx.pluginManager.setBundleEnabled(name, enabled)
     const failed = !result || result.application === 'failed' || result.application === 'cancelled'
-    const err = result && result.error
-    const detail = err && (err.diagnostic || err.message || err.code)
+    const detail = describeFailure(result && result.error)
     return {
       ok: !failed,
       application: result && result.application,
