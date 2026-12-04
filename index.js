@@ -26,7 +26,10 @@ const CACHE_TTL = 5 * 60 * 1000
 // manifest checks). The cap is only a safety net for a truly hung lookup; it
 // must stay well above a legit slow lookup or real updates get dropped.
 const CHECK_TIMEOUT = 60 * 1000
-const CHECK_CONCURRENCY = 6
+// A dist-tags lookup answers in ~100 ms, so a cold scan of 15 plugins is a few
+// hundred milliseconds of network work. Keep the fan-out wide enough to finish
+// in one wave instead of queuing rows behind each other.
+const CHECK_CONCURRENCY = 12
 // dist-tags lookups are cheap; these are the registries used when the user has
 // not configured one (pnpm's own default plus its China mirror).
 const DEFAULT_REGISTRY = 'https://registry.npmjs.org/'
@@ -391,12 +394,24 @@ export function apply(ctx, config) {
    */
   async function distTagsOf(host, name) {
     const base = String(host).endsWith('/') ? host : host + '/'
-    const res = await fetch(base + '-/package/' + name + '/dist-tags', {
-      signal: AbortSignal.timeout(DIST_TAGS_TIMEOUT),
-    })
-    if (!res || res.ok === false) return null
-    const tags = await res.json()
-    return tags && typeof tags === 'object' ? tags : null
+    let res
+    try {
+      res = await fetch(base + '-/package/' + name + '/dist-tags', {
+        signal: AbortSignal.timeout(DIST_TAGS_TIMEOUT),
+      })
+    } catch {
+      return null
+    }
+    // `missing` is a real answer ("this host has no such package"), which is not
+    // the same as `null` ("the request did not get through"). Only the latter is
+    // worth retrying elsewhere.
+    if (!res || res.ok === false) return { missing: true }
+    try {
+      const tags = await res.json()
+      return tags && typeof tags === 'object' ? { tags } : { missing: true }
+    } catch {
+      return { missing: true }
+    }
   }
 
   function newestTag(tags) {
@@ -408,20 +423,23 @@ export function apply(ctx, config) {
     return newest
   }
 
-  /** Query the configured registry, or race the two public ones when unset. */
+  /** Query the configured registry, or try the two public ones when unset. */
   async function newestFromDistTags(name, registry) {
-    const hosts = registry ? [registry] : [DEFAULT_REGISTRY, MIRROR_REGISTRY]
-    if (hosts.length === 1) {
-      const tags = await distTagsOf(hosts[0], name).catch(() => null)
-      return tags ? newestTag(tags) : null
+    if (registry) {
+      const found = await distTagsOf(registry, name)
+      return found && found.tags ? newestTag(found.tags) : null
     }
-    try {
-      const tags = await Promise.any(hosts.map((host) => distTagsOf(host, name)
-        .then((found) => (found ? found : Promise.reject(new Error('no tags'))))))
-      return newestTag(tags)
-    } catch {
-      return null
+    // Mirror first: it answers in ~100 ms here while upstream takes seconds or
+    // fails outright. A host that answers for the package settles the question.
+    // Only a host that never answered sends the lookup on to the next one, so a
+    // workspace link the mirror has never heard of does not cost an upstream
+    // round trip on every scan.
+    for (const host of [MIRROR_REGISTRY, DEFAULT_REGISTRY]) {
+      const found = await distTagsOf(host, name)
+      if (found && found.tags) return newestTag(found.tags)
+      if (found && found.missing) return null
     }
+    return null
   }
 
   /** Highest published version name for a bundle against a registry, or null.

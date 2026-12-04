@@ -91,7 +91,7 @@ let remoteBuffer = makeTgz({ name: 'remote-plugin', version: '3.2.1' });
 // Stand-in registry: package name → dist-tags payload. The host resolves update
 // state through `/-/package/<name>/dist-tags`, so tests declare what a package
 // publishes with serveVersion(); names never declared answer 404.
-const registry = { tags: {}, calls: [], delayMs: 0, inFlight: 0, maxInFlight: 0, hang: new Set() };
+const registry = { tags: {}, byHost: {}, calls: [], delayMs: 0, inFlight: 0, maxInFlight: 0, hang: new Set(), fail: new Set() };
 const serveVersion = (name, version) => { registry.tags[name] = { latest: version }; };
 const fetchStub = async (url) => {
   const text = String(url);
@@ -100,6 +100,8 @@ const fetchStub = async (url) => {
     registry.calls.push(text);
     const match = /\/-\/package\/(.+?)\/dist-tags$/.exec(text);
     const pkg = match ? decodeURIComponent(match[1]) : '';
+    const host = /^(https?:\/\/[^/]+)/.exec(text);
+    const perHost = host && registry.byHost[host[1]];
     if (registry.hang.has(pkg)) return new Promise(() => {});
     if (registry.delayMs) {
       registry.inFlight++;
@@ -107,7 +109,8 @@ const fetchStub = async (url) => {
       await new Promise(r => setTimeout(r, registry.delayMs));
       registry.inFlight--;
     }
-    const tags = registry.tags[pkg];
+    if (host && registry.fail.has(host[1])) throw new Error('fetch failed');
+    const tags = (perHost ? perHost[pkg] : registry.tags[pkg]);
     if (!tags) return { ok: false, status: 404 };
     return { ok: true, status: 200, json: async () => tags };
   }
@@ -769,7 +772,7 @@ const fetchStub = async (url) => {
         assert.ok(peak > 1, 'maxInFlight=' + peak + ' (checks ran serially)');
       });
       ok('cold /bundles bounds the registry fan-out', () => {
-        assert.ok(peak <= 6, 'maxInFlight=' + peak + ' (unbounded fan-out)');
+        assert.ok(peak <= 12, 'maxInFlight=' + peak + ' (unbounded fan-out)');
         assert.ok(parallelMs < 700, 'elapsed=' + parallelMs + 'ms (serial-looking)');
       });
       ok('parallel scan still returns every row', () => {
@@ -817,6 +820,82 @@ const fetchStub = async (url) => {
         assert.ok(/^https:\/\/registry\.test\/-\/package\//.test(registry.calls[0]),
           'unexpected url: ' + registry.calls[0]);
       });
+    }
+
+    // --- with no registry configured the mirror is asked first ---
+    {
+      const unsetRoutes = {};
+      const unsetCtx = {
+        pluginManager: {
+          listBundles: async () => [
+            { name: 'mirror-plugin', version: '1.0.0', installed: true,
+              availability: 'profile', enabled: true, removable: true },
+          ],
+          listVersions: async () => { throw new Error('listVersions must not run'); },
+        },
+        configEditor: { edit: async () => {} },
+        fiber: { entry: {} }, get: () => undefined, effect: (fn) => fn(),
+        webServer: { register: ({ path, handler }) => { unsetRoutes[path] = handler; return () => {}; } },
+      };
+      hostMod.apply(unsetCtx, { tgzDir: '', registry: '' });
+      const request = { method: 'GET', url: '/plugins/offline-market/api/bundles',
+        async *[Symbol.asyncIterator]() {} };
+      let payload;
+      const response = { writeHead: () => {}, end: (text) => { payload = JSON.parse(text); } };
+      registry.tags['mirror-plugin'] = undefined;
+      registry.byHost['https://registry.npmmirror.com'] = { 'mirror-plugin': { latest: '3.1.0' } };
+      registry.calls.length = 0;
+      await unsetRoutes['/plugins/offline-market/api'](request, response);
+      const row = payload.rows.find(r => r.name === 'mirror-plugin');
+      ok('an unset registry asks the mirror first', () => {
+        assert.ok(registry.calls.length > 0, 'no registry call was made');
+        assert.ok(registry.calls[0].startsWith('https://registry.npmmirror.com/-/package/'),
+          'first call went to ' + registry.calls[0]);
+        assert.strictEqual(row.status, 'registry');
+        assert.strictEqual(row.available, '3.1.0');
+      });
+      ok('an answered mirror lookup never reaches the upstream registry', () => {
+        assert.strictEqual(registry.calls.length, 1,
+          'expected a single lookup, saw ' + registry.calls.length + ': ' + registry.calls.join(', '));
+      });
+      delete registry.byHost['https://registry.npmmirror.com'];
+
+      // A host that answers 404 has answered: the package is simply not there,
+      // so the upstream registry is not asked again on every scan.
+      unsetCtx.pluginManager.listBundles = async () => [
+        { name: 'absent-plugin', version: '1.0.0', installed: true,
+          availability: 'profile', enabled: true, removable: true },
+      ];
+      registry.calls.length = 0;
+      await unsetRoutes['/plugins/offline-market/api'](request, response);
+      const absentRow = payload.rows.find(r => r.name === 'absent-plugin');
+      ok('a package the mirror does not publish settles without asking upstream', () => {
+        assert.deepStrictEqual(
+          registry.calls.map(c => (/^https?:\/\/[^/]+/.exec(c) || [''])[0]),
+          ['https://registry.npmmirror.com']);
+        assert.strictEqual(absentRow.status, 'current');
+        assert.strictEqual(absentRow.available, null);
+      });
+
+      // A host that never answered is a different thing: ask the next one.
+      // A fresh package name keeps earlier cached answers out of the way.
+      unsetCtx.pluginManager.listBundles = async () => [
+        { name: 'upstream-plugin', version: '1.0.0', installed: true,
+          availability: 'profile', enabled: true, removable: true },
+      ];
+      registry.byHost['https://registry.npmjs.org'] = { 'upstream-plugin': { latest: '3.2.0' } };
+      registry.fail.add('https://registry.npmmirror.com');
+      registry.calls.length = 0;
+      await unsetRoutes['/plugins/offline-market/api'](request, response);
+      const fallbackRow = payload.rows.find(r => r.name === 'upstream-plugin');
+      ok('an unreachable mirror falls back to the upstream registry', () => {
+        const hosts = registry.calls.map(c => (/^https?:\/\/[^/]+/.exec(c) || [''])[0]);
+        assert.deepStrictEqual(hosts, ['https://registry.npmmirror.com', 'https://registry.npmjs.org']);
+        assert.strictEqual(fallbackRow.status, 'registry');
+        assert.strictEqual(fallbackRow.available, '3.2.0');
+      });
+      registry.fail.delete('https://registry.npmmirror.com');
+      delete registry.byHost['https://registry.npmjs.org'];
     }
 
     // --- a package with no dist-tags must not fall back to the slow path ---
