@@ -27,6 +27,12 @@ const CACHE_TTL = 5 * 60 * 1000
 // must stay well above a legit slow lookup or real updates get dropped.
 const CHECK_TIMEOUT = 60 * 1000
 const CHECK_CONCURRENCY = 6
+// dist-tags lookups are cheap; these are the registries used when the user has
+// not configured one (pnpm's own default plus its China mirror).
+const DEFAULT_REGISTRY = 'https://registry.npmjs.org/'
+const MIRROR_REGISTRY = 'https://registry.npmmirror.com/'
+// One dist-tags request must never outlive the whole scan budget.
+const DIST_TAGS_TIMEOUT = 8 * 1000
 const versionCache = new Map()
 
 /** Await a promise but give up after ms, clearing the timer on either path. */
@@ -376,15 +382,56 @@ export function apply(ctx, config) {
   const currentDir = () => String((config && config.tgzDir) || '').trim()
   const currentRegistry = () => String((config && config.registry) || '').trim() || null
 
-  /** Highest published version name for a bundle against a registry, or null. */
-  async function newestFromRegistry(name, registry) {
-    const list = await ctx.pluginManager.listVersions(name, { registry })
-    if (!list || list.status !== 'listed') return null
+  /** Highest version advertised by a registry's dist-tags, or null.
+   *
+   * The plugin manager's listVersions spawns `pnpm view`, which downloads the
+   * whole packument and then fetches a manifest per version: 16-80 s per
+   * package in practice. dist-tags is a tiny JSON document that answers in
+   * 80-600 ms, and it is enough to answer "is there a newer version".
+   */
+  async function distTagsOf(host, name) {
+    const base = String(host).endsWith('/') ? host : host + '/'
+    const res = await fetch(base + '-/package/' + name + '/dist-tags', {
+      signal: AbortSignal.timeout(DIST_TAGS_TIMEOUT),
+    })
+    if (!res || res.ok === false) return null
+    const tags = await res.json()
+    return tags && typeof tags === 'object' ? tags : null
+  }
+
+  function newestTag(tags) {
     let newest = null
-    for (const item of list.versions || []) {
-      if (!newest || compareVersions(item.version, newest) > 0) newest = item.version
+    for (const version of Object.values(tags)) {
+      if (typeof version !== 'string') continue
+      if (!newest || compareVersions(version, newest) > 0) newest = version
     }
     return newest
+  }
+
+  /** Query the configured registry, or race the two public ones when unset. */
+  async function newestFromDistTags(name, registry) {
+    const hosts = registry ? [registry] : [DEFAULT_REGISTRY, MIRROR_REGISTRY]
+    if (hosts.length === 1) {
+      const tags = await distTagsOf(hosts[0], name).catch(() => null)
+      return tags ? newestTag(tags) : null
+    }
+    try {
+      const tags = await Promise.any(hosts.map((host) => distTagsOf(host, name)
+        .then((found) => (found ? found : Promise.reject(new Error('no tags'))))))
+      return newestTag(tags)
+    } catch {
+      return null
+    }
+  }
+
+  /** Highest published version name for a bundle against a registry, or null.
+   *
+   * Deliberately does NOT fall back to listVersions: that path is the one that
+   * costs tens of seconds, and no registry that serves packages at all omits
+   * `/-/package/<name>/dist-tags`. A miss only means "no update shown".
+   */
+  async function newestFromRegistry(name, registry) {
+    return newestFromDistTags(name, registry)
   }
 
   function scanOptions(force, timeout) {

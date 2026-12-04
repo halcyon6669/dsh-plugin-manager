@@ -88,8 +88,29 @@ const fsStub = {
   },
 };
 let remoteBuffer = makeTgz({ name: 'remote-plugin', version: '3.2.1' });
+// Stand-in registry: package name → dist-tags payload. The host resolves update
+// state through `/-/package/<name>/dist-tags`, so tests declare what a package
+// publishes with serveVersion(); names never declared answer 404.
+const registry = { tags: {}, calls: [], delayMs: 0, inFlight: 0, maxInFlight: 0, hang: new Set() };
+const serveVersion = (name, version) => { registry.tags[name] = { latest: version }; };
 const fetchStub = async (url) => {
-  if (String(url).includes('missing.tgz')) return { ok: false, status: 404 };
+  const text = String(url);
+  if (text.includes('missing.tgz')) return { ok: false, status: 404 };
+  if (text.includes('/-/package/')) {
+    registry.calls.push(text);
+    const match = /\/-\/package\/(.+?)\/dist-tags$/.exec(text);
+    const pkg = match ? decodeURIComponent(match[1]) : '';
+    if (registry.hang.has(pkg)) return new Promise(() => {});
+    if (registry.delayMs) {
+      registry.inFlight++;
+      registry.maxInFlight = Math.max(registry.maxInFlight, registry.inFlight);
+      await new Promise(r => setTimeout(r, registry.delayMs));
+      registry.inFlight--;
+    }
+    const tags = registry.tags[pkg];
+    if (!tags) return { ok: false, status: 404 };
+    return { ok: true, status: 200, json: async () => tags };
+  }
   return {
     ok: true, status: 200,
     arrayBuffer: async () => remoteBuffer.buffer.slice(remoteBuffer.byteOffset, remoteBuffer.byteOffset + remoteBuffer.byteLength),
@@ -364,10 +385,7 @@ const fetchStub = async (url) => {
     });
 
     // --- repeated /bundles reuses the version cache ---
-    ctx.pluginManager.listVersions = async () => ({
-      status: 'listed', installed: '0.1.0', registry: 'https://npm.example.test/',
-      attempts: [], versions: [{ version: '0.2.0', tags: ['latest'], prerelease: false, bundle: true }], omitted: 0,
-    });
+    serveVersion('fresh-plugin', '0.2.0');
     const warm = await req('GET', '/plugins/offline-market/api/bundles');
     const again = await req('GET', '/plugins/offline-market/api/bundles');
     const forced = await req('GET', '/plugins/offline-market/api/bundles?force=1');
@@ -653,6 +671,7 @@ const fetchStub = async (url) => {
 
     // registry row: no remembered source, newer version on the registry.
     bundlesData.push({ name: 'registry-plugin', version: '1.0.0', installed: true, availability: 'profile' });
+    serveVersion('registry-plugin', '1.2.0');
     ctx.pluginManager.listVersions = async () => ({
       status: 'listed', versions: [{ version: '1.2.0' }], attempts: [],
     });
@@ -718,19 +737,16 @@ const fetchStub = async (url) => {
         name: 'conc-' + i, version: '1.0.0', installed: true,
         availability: 'profile', enabled: true, removable: true,
       }));
-      let inFlight = 0, maxInFlight = 0;
+      for (const item of many) serveVersion(item.name, '1.1.0');
+      registry.delayMs = 80;
+      registry.inFlight = 0;
+      registry.maxInFlight = 0;
       const parallelRoutes = {};
       const parallelConfig = { tgzDir: '', registry: 'https://registry.test/' };
       const parallelCtx = {
         pluginManager: {
           listBundles: async () => many,
-          listVersions: async () => {
-            inFlight++;
-            if (inFlight > maxInFlight) maxInFlight = inFlight;
-            await new Promise(r => setTimeout(r, 80));
-            inFlight--;
-            return { status: 'listed', versions: [{ version: '1.1.0' }], attempts: [] };
-          },
+          listVersions: async () => { throw new Error('listVersions must not run'); },
         },
         configEditor: { edit: async () => {} },
         fiber: { entry: {} }, get: () => undefined, effect: (fn) => fn(),
@@ -747,15 +763,93 @@ const fetchStub = async (url) => {
       const t0 = Date.now();
       const parallelResult = await parallelRequest('/plugins/offline-market/api/bundles');
       const parallelMs = Date.now() - t0;
+      const peak = registry.maxInFlight;
+      registry.delayMs = 0;
       ok('cold /bundles checks plugins concurrently', () => {
-        assert.ok(maxInFlight > 1, 'maxInFlight=' + maxInFlight + ' (checks ran serially)');
+        assert.ok(peak > 1, 'maxInFlight=' + peak + ' (checks ran serially)');
       });
       ok('cold /bundles bounds the registry fan-out', () => {
-        assert.ok(maxInFlight <= 6, 'maxInFlight=' + maxInFlight + ' (unbounded fan-out)');
+        assert.ok(peak <= 6, 'maxInFlight=' + peak + ' (unbounded fan-out)');
         assert.ok(parallelMs < 700, 'elapsed=' + parallelMs + 'ms (serial-looking)');
       });
       ok('parallel scan still returns every row', () => {
         assert.strictEqual(parallelResult.rows.length, 12);
+      });
+    }
+
+    // --- dist-tags fast path replaces the slow listVersions lookup ---
+    {
+      const fastRoutes = {};
+      const fastConfig = { tgzDir: '', registry: 'https://registry.test/' };
+      let listVersionsCalls = 0;
+      const fastCtx = {
+        pluginManager: {
+          listBundles: async () => [
+            { name: 'dist-tags-plugin', version: '1.0.0', installed: true,
+              availability: 'profile', enabled: true, removable: true },
+          ],
+          listVersions: async () => {
+            listVersionsCalls++;
+            throw new Error('the slow path must not run for dist-tags rows');
+          },
+        },
+        configEditor: { edit: async () => {} },
+        fiber: { entry: {} }, get: () => undefined, effect: (fn) => fn(),
+        webServer: { register: ({ path, handler }) => { fastRoutes[path] = handler; return () => {}; } },
+      };
+      hostMod.apply(fastCtx, fastConfig);
+      const request = { method: 'GET', url: '/plugins/offline-market/api/bundles',
+        async *[Symbol.asyncIterator]() {} };
+      let payload;
+      const response = { writeHead: () => {}, end: (text) => { payload = JSON.parse(text); } };
+      serveVersion('dist-tags-plugin', '2.0.0');
+      registry.calls.length = 0;
+      await fastRoutes['/plugins/offline-market/api'](request, response);
+      const fastRow = payload.rows.find(r => r.name === 'dist-tags-plugin');
+      ok('dist-tags resolves the newest version without listVersions', () => {
+        assert.ok(fastRow, 'row present');
+        assert.strictEqual(fastRow.available, '2.0.0');
+        assert.strictEqual(fastRow.status, 'registry');
+        assert.strictEqual(listVersionsCalls, 0, 'listVersions was called ' + listVersionsCalls + ' times');
+      });
+      ok('dist-tags honours the configured registry host', () => {
+        assert.ok(registry.calls.length > 0, 'the fast path never ran');
+        assert.ok(/^https:\/\/registry\.test\/-\/package\//.test(registry.calls[0]),
+          'unexpected url: ' + registry.calls[0]);
+      });
+    }
+
+    // --- a package with no dist-tags must not fall back to the slow path ---
+    {
+      const fallbackRoutes = {};
+      const fallbackConfig = { tgzDir: '', registry: 'https://registry.test/' };
+      let fallbackCalls = 0;
+      const fallbackCtx = {
+        pluginManager: {
+          listBundles: async () => [
+            { name: 'no-tags-plugin', version: '1.0.0', installed: true,
+              availability: 'profile', enabled: true, removable: true },
+          ],
+          listVersions: async () => {
+            fallbackCalls++;
+            return { status: 'listed', versions: [{ version: '1.5.0' }], attempts: [] };
+          },
+        },
+        configEditor: { edit: async () => {} },
+        fiber: { entry: {} }, get: () => undefined, effect: (fn) => fn(),
+        webServer: { register: ({ path, handler }) => { fallbackRoutes[path] = handler; return () => {}; } },
+      };
+      hostMod.apply(fallbackCtx, fallbackConfig);
+      const request = { method: 'GET', url: '/plugins/offline-market/api/bundles',
+        async *[Symbol.asyncIterator]() {} };
+      let payload;
+      const response = { writeHead: () => {}, end: (text) => { payload = JSON.parse(text); } };
+      await fallbackRoutes['/plugins/offline-market/api'](request, response);
+      const fallbackRow = payload.rows.find(r => r.name === 'no-tags-plugin');
+      ok('a package without dist-tags stays current without calling listVersions', () => {
+        assert.strictEqual(fallbackCalls, 0, 'listVersions ran ' + fallbackCalls + ' time(s)');
+        assert.strictEqual(fallbackRow.status, 'current');
+        assert.strictEqual(fallbackRow.available, null);
       });
     }
 
@@ -774,6 +868,7 @@ const fetchStub = async (url) => {
         webServer: { register: ({ path, handler }) => { hungRoutes[path] = handler; return () => {}; } },
       };
       hostMod.apply(hungCtx, hungConfig);
+      registry.hang.add('hung-plugin');
       const request = { method: 'GET', url: '/plugins/offline-market/api/bundles',
         async *[Symbol.asyncIterator]() {} };
       let payload;
@@ -785,6 +880,7 @@ const fetchStub = async (url) => {
         hungRoutes['/plugins/offline-market/api'](request, response),
         watchdog,
       ]);
+      registry.hang.delete('hung-plugin');
       const hungMs = Date.now() - t0;
       ok('a never-resolving registry lookup times out', () => {
         assert.ok(!watchdogFired, 'scan never completed (no timeout)');

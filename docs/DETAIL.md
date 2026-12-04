@@ -20,7 +20,7 @@
 5. 所有安装/更新都用 `file:<本地tgz绝对路径>` 调用安装器（`installBundle`，`enabled:true`），**本地安装零网络下载**；运行时依赖来自 pnpm 内容寻址 store 的硬链接。
 6. 升级无需卸载旧版：新版本 `file:` spec 覆盖旧版是 pnpm 原子替换（+1 −1），desktop profile 无 HMR，安装器允许同包不同 spec 覆盖。
 7. **从 npm 源安装**：registry 可在本页更改、包名单独填写，「安装最新版」从该 registry 安装；registry 是全局设置，存放在插件 config（`cordis.patch.yml` 的 `config`）里，**不进 sidecar**，因为它不是按包记录的。sidecar `.dsh-offline-market.json` 记录每个包的 `sources`（来源 URL）、`files`（本地 tgz 路径）、`synced`（上次同步到的版本）和新增的 `ignored`（真值表示「禁用更新」、跳过该包的所有更新检查）；缺字段时按空对象处理。
-8. **缓存与统计**：版本检查结果在进程内缓存 5 分钟，`GET /bundles?force=1`（刷新按钮）跳过缓存；统计行给出扫描数、可更新数、可安装数以及读取耗时 / 检查数 / 缓存命中数，单个包检查失败不会让整个扫描报错。
+8. **缓存与统计**：版本检查结果在进程内缓存 5 分钟，`GET /bundles?force=1`（刷新按钮）跳过缓存；统计行给出扫描数、可更新数、可安装数以及读取耗时 / 检查数 / 缓存命中数，单个包检查失败不会让整个扫描报错。registry 最新版本直接查 `/<registry>/-/package/<name>/dist-tags`（只取标签里的最高版本）；未配置 registry 时 `registry.npmjs.org` 与 `registry.npmmirror.com` 同时发起、取先返回者的结果。不使用 `pluginManager.listVersions`——它会下载完整 packument 再逐版本取 manifest，实测单包 16–80 秒，是之前「读取 23609ms」的根因。点击「更新」时的实际升级仍走 `updateBundle`/`listVersions`，那里需要 DSH 的引擎与 peerDependencies 兼容性判定。
 
 ## 为什么每个版本要用不同的文件名
 
