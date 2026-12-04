@@ -581,6 +581,24 @@ const fetchStub = async (url) => {
       assert.strictEqual(batchEnable.payload.okCount, 1);
       assert.strictEqual(ctx.lastEnable.enabled, true);
     });
+    // A returned (not thrown) failed result must surface its diagnostic.
+    ctx.pluginManager.setBundleEnabled = async () => ({
+      application: 'failed', changed: false,
+      error: { message: 'ENABLE_REFUSED_BY_DSH' },
+    });
+    const batchFailedEnable = await req('POST', '/plugins/offline-market/api/batch', { action: 'enable', names: ['demo-plugin'] });
+    ok('batch surfaces error from a returned failed enable result', () => {
+      assert.strictEqual(batchFailedEnable.status, 200);
+      assert.strictEqual(batchFailedEnable.payload.ok, true);
+      assert.strictEqual(batchFailedEnable.payload.failCount, 1);
+      const row = batchFailedEnable.payload.results[0];
+      assert.strictEqual(row.ok, false);
+      assert.ok(/ENABLE_REFUSED_BY_DSH/.test(row.message), 'message=' + JSON.stringify(row.message));
+    });
+    ctx.pluginManager.setBundleEnabled = async (name, enabled) => {
+      ctx.lastEnable = { name, enabled };
+      return { application: 'applied', changed: true, stage: 'enable', target: name, enabled };
+    };
     // Use a bundle that is genuinely current: no local tgz, no source, no registry.
     bundlesData.push({ name: 'quiet-plugin', version: '1.0.0', installed: true, availability: 'profile' });
     ctx.pluginManager.listVersions = async () => ({ status: 'refused', reason: 'offline', attempts: [] });

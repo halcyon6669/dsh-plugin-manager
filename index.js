@@ -825,7 +825,7 @@ export function apply(ctx, config) {
               }
               const outcome = await ACTIONS[action](name)
               results.push({ name, ok: outcome && outcome.ok !== false,
-                message: (outcome && outcome.message) || '' })
+                message: (outcome && (outcome.message || outcome.error)) || '' })
             } catch (e) {
               results.push({ name, ok: false, message: String((e && e.message) || e) })
             }
