@@ -22,15 +22,40 @@ const STATE_FILE = '.dsh-offline-market.json'
 // ---------- version check cache (process-local, 5-minute TTL) ----------
 
 const CACHE_TTL = 5 * 60 * 1000
+const CHECK_TIMEOUT = 3 * 1000
+const CHECK_CONCURRENCY = 6
 const versionCache = new Map()
+
+/** Await a promise but give up after ms, clearing the timer on either path. */
+function withTimeout(promise, ms) {
+  let timer
+  const guard = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('version check timed out')), ms)
+  })
+  return Promise.race([promise, guard]).finally(() => clearTimeout(timer))
+}
 
 async function cachedVersion(key, loader, force) {
   const hit = versionCache.get(key)
   if (!force && hit && Date.now() - hit.at < CACHE_TTL) return { version: hit.version, cached: true }
   let version = null
-  try { version = await loader() } catch { version = null }
+  try { version = await withTimeout(Promise.resolve().then(loader), CHECK_TIMEOUT) } catch { version = null }
   if (version) versionCache.set(key, { version, at: Date.now() })
   return { version, cached: false }
+}
+
+/** Run async workers with a bounded fan-out; failures become null results. */
+async function mapLimited(items, limit, worker) {
+  const results = new Array(items.length)
+  let next = 0
+  async function run() {
+    while (next < items.length) {
+      const i = next++
+      try { results[i] = await worker(items[i], i) } catch { results[i] = null }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run))
+  return results
 }
 
 /** Peek at a source tgz URL's current version without writing anything to disk. */
@@ -299,19 +324,27 @@ async function collectBundles(ctx, config, options) {
   }
 
   const bundles = await ctx.pluginManager.listBundles()
-  const rows = [], seen = new Set()
-  let checked = 0, cached = 0
+  const candidates = []
   for (const bundle of bundles || []) {
     if (!bundle || !bundle.installed || !bundle.name || !bundle.version) continue
     if (bundle.availability === 'installation') continue
     if (bundle.name === 'dsh-offline-market') continue
+    candidates.push(bundle)
+  }
+  // Update checks hit the registry; run them with a bounded fan-out so a cold
+  // scan does not wait for every plugin's network lookup one after another.
+  const built = await mapLimited(candidates, CHECK_CONCURRENCY, (bundle) => buildRow(bundle, state, options))
+  const rows = [], seen = new Set()
+  let checked = 0, cached = 0
+  for (let i = 0; i < candidates.length; i++) {
+    const bundle = candidates[i]
     seen.add(bundle.name)
     checked += 1
-    try {
-      const built = await buildRow(bundle, state, options)
-      if (built.cached) cached += 1
-      rows.push(built.row)
-    } catch {
+    const result = built[i]
+    if (result) {
+      if (result.cached) cached += 1
+      rows.push(result.row)
+    } else {
       // collectBundles never throws: one bad row falls back to a minimal current row.
       rows.push({
         name: bundle.name, installed: bundle.version, available: null,

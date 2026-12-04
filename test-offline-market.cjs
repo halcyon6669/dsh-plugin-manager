@@ -712,6 +712,93 @@ const fetchStub = async (url) => {
       assert.ok(!virtualFiles['/dir/other-2.0.0.tgz']);
     });
 
+    // --- cold scan registry checks are concurrent and time-bounded ---
+    {
+      const many = Array.from({ length: 12 }, (_, i) => ({
+        name: 'conc-' + i, version: '1.0.0', installed: true,
+        availability: 'profile', enabled: true, removable: true,
+      }));
+      let inFlight = 0, maxInFlight = 0;
+      const parallelRoutes = {};
+      const parallelConfig = { tgzDir: '', registry: 'https://registry.test/' };
+      const parallelCtx = {
+        pluginManager: {
+          listBundles: async () => many,
+          listVersions: async () => {
+            inFlight++;
+            if (inFlight > maxInFlight) maxInFlight = inFlight;
+            await new Promise(r => setTimeout(r, 80));
+            inFlight--;
+            return { status: 'listed', versions: [{ version: '1.1.0' }], attempts: [] };
+          },
+        },
+        configEditor: { edit: async () => {} },
+        fiber: { entry: {} }, get: () => undefined, effect: (fn) => fn(),
+        webServer: { register: ({ path, handler }) => { parallelRoutes[path] = handler; return () => {}; } },
+      };
+      hostMod.apply(parallelCtx, parallelConfig);
+      const parallelRequest = async (url) => {
+        const request = { method: 'GET', url, async *[Symbol.asyncIterator]() {} };
+        let payload;
+        const response = { writeHead: () => {}, end: (text) => { payload = JSON.parse(text); } };
+        await parallelRoutes['/plugins/offline-market/api'](request, response);
+        return payload;
+      };
+      const t0 = Date.now();
+      const parallelResult = await parallelRequest('/plugins/offline-market/api/bundles');
+      const parallelMs = Date.now() - t0;
+      ok('cold /bundles checks plugins concurrently', () => {
+        assert.ok(maxInFlight > 1, 'maxInFlight=' + maxInFlight + ' (checks ran serially)');
+      });
+      ok('cold /bundles bounds the registry fan-out', () => {
+        assert.ok(maxInFlight <= 6, 'maxInFlight=' + maxInFlight + ' (unbounded fan-out)');
+        assert.ok(parallelMs < 700, 'elapsed=' + parallelMs + 'ms (serial-looking)');
+      });
+      ok('parallel scan still returns every row', () => {
+        assert.strictEqual(parallelResult.rows.length, 12);
+      });
+    }
+
+    // --- a hung registry lookup must not hang the whole scan ---
+    {
+      const hungRoutes = {};
+      const hungConfig = { tgzDir: '', registry: 'https://registry.test/' };
+      const hungCtx = {
+        pluginManager: {
+          listBundles: async () => [{ name: 'hung-plugin', version: '1.0.0', installed: true,
+            availability: 'profile', enabled: true, removable: true }],
+          listVersions: async () => new Promise(() => {}),
+        },
+        configEditor: { edit: async () => {} },
+        fiber: { entry: {} }, get: () => undefined, effect: (fn) => fn(),
+        webServer: { register: ({ path, handler }) => { hungRoutes[path] = handler; return () => {}; } },
+      };
+      hostMod.apply(hungCtx, hungConfig);
+      const request = { method: 'GET', url: '/plugins/offline-market/api/bundles',
+        async *[Symbol.asyncIterator]() {} };
+      let payload;
+      const response = { writeHead: () => {}, end: (text) => { payload = JSON.parse(text); } };
+      const t0 = Date.now();
+      let watchdogFired = false;
+      const watchdog = new Promise(r => setTimeout(() => { watchdogFired = true; r('watchdog'); }, 4000));
+      await Promise.race([
+        hungRoutes['/plugins/offline-market/api'](request, response),
+        watchdog,
+      ]);
+      const hungMs = Date.now() - t0;
+      ok('a never-resolving registry lookup times out', () => {
+        assert.ok(!watchdogFired, 'scan never completed (no timeout)');
+        assert.ok(payload && payload.ok, 'the scan must still complete');
+        assert.ok(hungMs < 5000, 'elapsed=' + hungMs + 'ms (no timeout)');
+      });
+      ok('timed-out row falls back to current', () => {
+        const row = payload.rows.find(r => r.name === 'hung-plugin');
+        assert.ok(row, 'row present');
+        assert.strictEqual(row.status, 'current');
+        assert.strictEqual(row.available, null);
+      });
+    }
+
     // -----------------------------------------------------------------------
     // CLIENT tests
     // -----------------------------------------------------------------------
