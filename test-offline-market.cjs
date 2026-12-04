@@ -770,6 +770,11 @@ const fetchStub = async (url) => {
       assert.ok(/读取 ' \+ stats\.ms \+ 'ms（检查 ' \+ stats\.checked \+ ' 个 · 缓存命中 ' \+ stats\.cached \+ '）/.test(clientSrc));
     });
     ok('npm install posts to /install-npm', () => assert.ok(/'\/install-npm'/.test(clientSrc)));
+    ok('outline buttons also carry the base om-btn class', () => {
+      assert.ok(!/className: 'om-btn-outline'/.test(clientSrc), 'no bare om-btn-outline buttons');
+      assert.strictEqual((clientSrc.match(/className: 'om-btn om-btn-outline'/g) || []).length, 4,
+        'all four outline buttons inherit om-btn layout and disabled styling');
+    });
     ok('client.js syntax valid', () => { new Function(clientSrc.replace(/^window\.__ModuleLoader__\.load\(/, 'return (').replace(/\}\);\s*$/, '};')); });
 
     console.log('\n' + passed + ' passed, ' + failed + ' failed');

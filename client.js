@@ -337,7 +337,7 @@ window.__ModuleLoader__.load({
               onKeyDown: (event) => { if (event.key === 'Enter') installFromUrl() },
             }),
             h('button', {
-              type: 'button', className: 'om-btn-outline', onClick: installFromUrl, disabled: installingUrl,
+              type: 'button', className: 'om-btn om-btn-outline', onClick: installFromUrl, disabled: installingUrl,
             }, installingUrl ? '安装中…' : '下载并安装')
           ),
           h('div', { className: 'om-sub' }, '远程 tgz 会先下载到下方 tgz 目录，再用本地路径安装（来源显示为本地）。来源 URL 会被记住，供「更新」使用。')
@@ -355,7 +355,7 @@ window.__ModuleLoader__.load({
               onKeyDown: (event) => { if (event.key === 'Enter' && editingRegistry) saveRegistry() },
             }),
             h('button', {
-              type: 'button', className: 'om-btn-outline',
+              type: 'button', className: 'om-btn om-btn-outline',
               onClick: editingRegistry ? saveRegistry : () => { setRegistryInput(registry); setEditingRegistry(true) },
               disabled: savingRegistry,
             }, editingRegistry ? (savingRegistry ? '保存中…' : '保存') : '更改')
@@ -381,7 +381,7 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'om-dir' },
               h('span', { className: 'om-dir-path', title: dir }, dir),
               h('button', {
-                type: 'button', className: 'om-btn-outline',
+                type: 'button', className: 'om-btn om-btn-outline',
                 onClick: () => { setDirInput(dir); setEditingDir(true) },
               }, '更改')
             )
@@ -395,7 +395,7 @@ window.__ModuleLoader__.load({
                   onKeyDown: (event) => { if (event.key === 'Enter') saveDir() },
                 }),
                 dir ? h('button', {
-                  type: 'button', className: 'om-btn-outline',
+                  type: 'button', className: 'om-btn om-btn-outline',
                   onClick: () => { setEditingDir(false); setDirInput(dir) },
                 }, '取消') : null,
                 h('button', {
