@@ -22,9 +22,10 @@ const STATE_FILE = '.dsh-offline-market.json'
 // ---------- version check cache (process-local, 5-minute TTL) ----------
 
 const CACHE_TTL = 5 * 60 * 1000
-// A real registry lookup can take several seconds (version list + per-version
-// manifest checks), so leave headroom; the cap only matters for a hung lookup.
-const CHECK_TIMEOUT = 15 * 1000
+// A real registry lookup can take 10+ s under load (version list + per-version
+// manifest checks). The cap is only a safety net for a truly hung lookup; it
+// must stay well above a legit slow lookup or real updates get dropped.
+const CHECK_TIMEOUT = 60 * 1000
 const CHECK_CONCURRENCY = 6
 const versionCache = new Map()
 
