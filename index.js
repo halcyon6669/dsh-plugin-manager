@@ -444,7 +444,8 @@ export function apply(ctx, config) {
         if (route === '/updates' && method === 'GET') {
           const force = new URL(request.url, 'http://localhost').searchParams.get('force') === '1'
           const scanned = await collectBundles(ctx, config, scanOptions(force))
-          const rows = (scanned.rows || []).filter((row) => row.status === 'update')
+          const rows = (scanned.rows || []).filter((row) =>
+            ['update', 'source', 'registry'].includes(row.status))
           return send(200, {
             ok: true, configured: scanned.configured, dir: scanned.dir, rows, count: rows.length,
             scanned: scanned.scanned, skipped: scanned.skipped, error: scanned.error,

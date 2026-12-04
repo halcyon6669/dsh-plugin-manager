@@ -370,6 +370,13 @@ const fetchStub = async (url) => {
       assert.strictEqual(again.payload.stats.checked, warm.payload.stats.checked);
       assert.strictEqual(forced.payload.stats.cached, 0);
     });
+    const viaUpdates = await req('GET', '/plugins/offline-market/api/updates');
+    ok('/updates keeps registry-newer rows', () => {
+      const row = viaUpdates.payload.rows.find(r => r.name === 'fresh-plugin');
+      assert.ok(row, 'registry-newer fresh-plugin must appear in /updates');
+      assert.strictEqual(row.status, 'registry');
+      assert.strictEqual(row.available, '0.2.0');
+    });
 
     // --- /upgrade: source now serves a newer version → download, install, delete old ---
     remoteBuffer = makeTgz({ name: 'remote-plugin', version: '3.3.0' });
