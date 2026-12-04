@@ -270,12 +270,11 @@ const fetchStub = async (url) => {
     const badInstall = await req('POST', '/plugins/offline-market/api/install', { file: '' });
     ok('POST /install rejects empty file', () => assert.strictEqual(badInstall.status, 400));
 
-    // --- POST /install-url: npm spec passthrough (no download) ---
-    const passthrough = await req('POST', '/plugins/offline-market/api/install-url', { url: 'some-npm-package@1.2.3' });
-    ok('install-url passes npm spec through unchanged', () => {
-      assert.strictEqual(passthrough.payload.ok, true);
-      assert.strictEqual(ctx.lastInstall.spec, 'some-npm-package@1.2.3');
-      assert.strictEqual(passthrough.payload.downloaded, null);
+    // --- install-url now refuses non-tgz specs ---
+    const npmViaUrl = await req('POST', '/plugins/offline-market/api/install-url', { url: 'some-npm-package@1.2.3' });
+    ok('install-url refuses a bare npm spec', () => {
+      assert.strictEqual(npmViaUrl.status, 400);
+      assert.ok(/npm/.test(npmViaUrl.payload.error));
     });
 
     // --- POST /install-url: remote tgz with no dir → 400 ---
@@ -329,11 +328,47 @@ const fetchStub = async (url) => {
       assert.strictEqual(cfgWithSources.payload.sources['remote-plugin'], 'http://example.test/remote-plugin-3.2.1.tgz');
     });
 
-    // --- /upgrade: no source recorded → 400 ---
-    const noSource = await req('POST', '/plugins/offline-market/api/upgrade', { name: 'demo-plugin' });
-    ok('upgrade without recorded source → 400', () => {
-      assert.strictEqual(noSource.status, 400);
-      assert.ok(/来源/.test(noSource.payload.error));
+    // --- upgrade falls back to the registry when no source is recorded ---
+    ctx.pluginManager.listVersions = async () => ({
+      status: 'listed', installed: '0.1.0', registry: 'https://npm.example.test/',
+      attempts: [], versions: [{ version: '0.2.0', tags: ['latest'], prerelease: false, bundle: true }], omitted: 0,
+    });
+    ctx.pluginManager.updateBundle = async (name, version, opts) => {
+      ctx.lastUpdate = { name, version, opts };
+      return { from: '0.1.0', to: version, step: 'install',
+        result: { application: 'applied', changed: true, stage: 'install', target: name, version } };
+    };
+    const viaRegistry = await req('POST', '/plugins/offline-market/api/upgrade', { name: 'fresh-plugin' });
+    ok('upgrade without recorded source uses updateBundle', () => {
+      assert.strictEqual(viaRegistry.payload.ok, true);
+      assert.strictEqual(viaRegistry.payload.via, 'registry');
+      assert.strictEqual(ctx.lastUpdate.version, '0.2.0');
+      assert.strictEqual(ctx.lastUpdate.opts.registry, 'https://npm.example.test/');
+    });
+    ctx.pluginManager.listVersions = async () => ({ status: 'refused', problem: 'network', reason: 'offline', attempts: [] });
+    const offline = await req('POST', '/plugins/offline-market/api/upgrade', { name: 'fresh-plugin' });
+    ok('upgrade with unreachable registry returns ok:false but 200', () => {
+      assert.strictEqual(offline.status, 200);
+      assert.strictEqual(offline.payload.ok, false);
+      assert.ok(/offline/.test(offline.payload.error));
+    });
+
+    // --- repeated /bundles reuses the version cache ---
+    ctx.pluginManager.listVersions = async () => ({
+      status: 'listed', installed: '0.1.0', registry: 'https://npm.example.test/',
+      attempts: [], versions: [{ version: '0.2.0', tags: ['latest'], prerelease: false, bundle: true }], omitted: 0,
+    });
+    const warm = await req('GET', '/plugins/offline-market/api/bundles');
+    const again = await req('GET', '/plugins/offline-market/api/bundles');
+    const forced = await req('GET', '/plugins/offline-market/api/bundles?force=1');
+    ok('first scan of a new registry is all misses', () => {
+      assert.strictEqual(warm.payload.stats.cached, 0);
+      assert.ok(warm.payload.stats.checked > 0);
+    });
+    ok('second scan reports cache hits, force bypasses them', () => {
+      assert.ok(again.payload.stats.cached > 0, 'cached=' + again.payload.stats.cached);
+      assert.strictEqual(again.payload.stats.checked, warm.payload.stats.checked);
+      assert.strictEqual(forced.payload.stats.cached, 0);
     });
 
     // --- /upgrade: source now serves a newer version → download, install, delete old ---

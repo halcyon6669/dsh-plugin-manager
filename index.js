@@ -19,6 +19,34 @@ export const inject = ['webServer', 'pluginManager', 'configEditor']
 const API_PREFIX = '/plugins/offline-market/api'
 const STATE_FILE = '.dsh-offline-market.json'
 
+// ---------- version check cache (process-local, 5-minute TTL) ----------
+
+const CACHE_TTL = 5 * 60 * 1000
+const versionCache = new Map()
+
+async function cachedVersion(key, loader, force) {
+  const hit = versionCache.get(key)
+  if (!force && hit && Date.now() - hit.at < CACHE_TTL) return { version: hit.version, cached: true }
+  let version = null
+  try { version = await loader() } catch { version = null }
+  if (version) versionCache.set(key, { version, at: Date.now() })
+  return { version, cached: false }
+}
+
+/** Peek at a source tgz URL's current version without writing anything to disk. */
+async function peekSourceVersion(url) {
+  if (!url || !/^https?:\/\//i.test(url)) return null
+  try {
+    const res = await fetch(url)
+    if (!res || res.ok === false) return null
+    const buffer = Buffer.from(await res.arrayBuffer())
+    const meta = readPackageJsonFromTgz(buffer)
+    return meta && meta.version ? meta.version : null
+  } catch {
+    return null
+  }
+}
+
 // ---------- sidecar state (source URL / local file per installed package) ----------
 
 function statePath(dir) {
@@ -182,25 +210,55 @@ function installPayload(result) {
 // ---------- scan ----------
 
 /** Build one row from a BundleInfo and the scanned local state.
- *  options.check is a Task 6 hook; Task 1 passes it through unused. */
+ *  options.check(bundle, registry) -> { version, cached } is injected by apply();
+ *  buildRow stays pure and never touches ctx. */
 async function buildRow(bundle, state, options) {
   const name = bundle.name
   const local = state.newest.get(name) || null
   const localNewer = local && compareVersions(local.version, bundle.version) > 0
+  const ignored = !!state.ignored[name]
+  const source = state.sources[name] || null
+  let status = 'current'
+  let available = local ? local.version : null
+  let cached = false
+
+  // An ignored bundle skips every update check, including local/source/registry.
+  if (!ignored) {
+    if (localNewer) {
+      status = 'update'
+    } else {
+      if (source) {
+        const seen = await peekSourceVersion(source)
+        if (seen && compareVersions(seen, bundle.version) > 0) {
+          status = 'source'
+          available = seen
+        }
+      }
+      if (status === 'current' && options && typeof options.check === 'function') {
+        const result = await options.check(bundle, options.registry || null)
+        cached = !!(result && result.cached)
+        if (result && result.version && compareVersions(result.version, bundle.version) > 0) {
+          status = 'registry'
+          available = result.version
+        }
+      }
+    }
+  }
+
   return {
     row: {
       name, installed: bundle.version,
-      available: local ? local.version : null,
+      available,
       file: local ? local.file : null,
       basename: local ? basename(local.file) : '',
       spec: local ? fileSpec(local.file) : '',
-      status: localNewer ? 'update' : 'current',
+      status,
       enabled: !!bundle.enabled,
       removable: !!bundle.removable,
-      source: state.sources[name] || null,
-      ignored: !!state.ignored[name],
+      source,
+      ignored,
     },
-    cached: false,
+    cached,
   }
 }
 
@@ -281,6 +339,29 @@ export function apply(ctx, config) {
   const currentDir = () => String((config && config.tgzDir) || '').trim()
   const currentRegistry = () => String((config && config.registry) || '').trim() || null
 
+  /** Highest published version name for a bundle against a registry, or null. */
+  async function newestFromRegistry(name, registry) {
+    const list = await ctx.pluginManager.listVersions(name, { registry })
+    if (!list || list.status !== 'listed') return null
+    let newest = null
+    for (const item of list.versions || []) {
+      if (!newest || compareVersions(item.version, newest) > 0) newest = item.version
+    }
+    return newest
+  }
+
+  function scanOptions(force) {
+    return {
+      force,
+      registry: currentRegistry(),
+      check: (bundle, registry) => cachedVersion(
+        bundle.name + '|' + (registry || '') + '|' + bundle.version,
+        () => newestFromRegistry(bundle.name, registry),
+        force
+      ),
+    }
+  }
+
   async function recordSource(name, url) {
     if (!name) return
     updateState(currentDir(), (state) => { state.sources[name] = url })
@@ -358,11 +439,11 @@ export function apply(ctx, config) {
       try {
         if (route === '/bundles' && method === 'GET') {
           const force = new URL(request.url, 'http://localhost').searchParams.get('force') === '1'
-          return send(200, { ok: true, ...(await collectBundles(ctx, config, { force })) })
+          return send(200, { ok: true, ...(await collectBundles(ctx, config, scanOptions(force))) })
         }
         if (route === '/updates' && method === 'GET') {
           const force = new URL(request.url, 'http://localhost').searchParams.get('force') === '1'
-          const scanned = await collectBundles(ctx, config, { force })
+          const scanned = await collectBundles(ctx, config, scanOptions(force))
           const rows = (scanned.rows || []).filter((row) => row.status === 'update')
           return send(200, {
             ok: true, configured: scanned.configured, dir: scanned.dir, rows, count: rows.length,
@@ -412,35 +493,37 @@ export function apply(ctx, config) {
           return send(200, { ...payload, spec, file })
         }
 
-        // Install from a pasted spec: remote .tgz URLs are downloaded then installed
-        // locally; npm names / git URLs / local paths are passed straight through.
+        // Install from a remote .tgz URL only: download into the tgz dir, then
+        // install from the local file: path. npm names go to /install-npm instead.
         if (route === '/install-url' && method === 'POST') {
           const body = await readJson(request)
           const url = String(body.url || '').trim()
-          if (!url) return send(400, { ok: false, error: '请先填写插件 URL 或包名。' })
-          const isRemoteTgz = /^https?:\/\//i.test(url) && /\.tgz(?:[?#].*)?$/i.test(url)
-          let spec = url
-          let downloaded = null
-          if (isRemoteTgz) {
-            const dir = currentDir()
-            if (!dir) {
-              return send(400, {
-                ok: false,
-                error: '尚未配置 tgz 目录。请先在上方（或 设置 → 通用 →「插件 tgz 目录」）填写一个本地目录，再安装远程 tgz。',
-              })
-            }
-            try {
-              downloaded = await downloadTgz(url, dir)
-              spec = fileSpec(downloaded.path)
-            } catch (error) {
-              return send(500, { ok: false, error: '下载失败：' + String((error && error.message) || error) })
-            }
+          if (!url) return send(400, { ok: false, error: '请先填写远程 .tgz 直链。' })
+          if (!/^https?:\/\//i.test(url) || !/\.tgz(?:[?#].*)?$/i.test(url)) {
+            return send(400, {
+              ok: false,
+              error: '只支持远程 .tgz 直链，npm 包名请用「从 npm 源安装」。',
+            })
           }
+          const dir = currentDir()
+          if (!dir) {
+            return send(400, {
+              ok: false,
+              error: '尚未配置 tgz 目录。请先在上方（或 设置 → 通用 →「插件 tgz 目录」）填写一个本地目录，再安装远程 tgz。',
+            })
+          }
+          let downloaded
+          try {
+            downloaded = await downloadTgz(url, dir)
+          } catch (error) {
+            return send(500, { ok: false, error: '下载失败：' + String((error && error.message) || error) })
+          }
+          const spec = fileSpec(downloaded.path)
           const requestId = typeof body.requestId === 'string' && body.requestId
             ? body.requestId
             : 'offline-market-' + Date.now()
           const payload = installPayload(await ctx.pluginManager.installBundle(spec, { enabled: true, requestId }))
-          if (payload.ok && downloaded && downloaded.name) {
+          if (payload.ok && downloaded.name) {
             await recordSource(downloaded.name, url)
             await recordFile(downloaded.name, downloaded.path)
             await recordSynced(downloaded.name, downloaded.version || payload.version)
@@ -459,23 +542,55 @@ export function apply(ctx, config) {
           return send(200, { ...payload, spec: name, registry })
         }
 
-        // Update a package from its remembered source URL: re-download the newest
-        // package, install it locally, then delete the superseded local tgz on success.
+        // Update a package: re-download from its remembered source URL when one is
+        // recorded, otherwise fall back to the configured npm registry.
         if (route === '/upgrade' && method === 'POST') {
           const body = await readJson(request)
           const name = String(body.name || '').trim()
           if (!name) return send(400, { ok: false, error: '缺少插件名称。' })
           const dir = currentDir()
-          if (!dir) return send(400, { ok: false, error: '尚未配置 tgz 目录，无法下载新版本。' })
+          const source = dir ? readState(dir).sources[name] : null
 
-          const source = readState(dir).sources[name]
+          // --- registry fallback: no remembered source URL ---
           if (!source) {
-            return send(400, {
-              ok: false,
-              error: '未记录 ' + name + ' 的来源 URL。请先用「从 URL / 包名安装」重新安装一次以记录来源。',
-            })
+            const registry = body.registry ? String(body.registry).trim() : currentRegistry()
+            let list
+            try {
+              list = await ctx.pluginManager.listVersions(name, { registry })
+            } catch (error) {
+              return send(200, { ok: false, error: String((error && error.message) || error) })
+            }
+            if (!list || list.status !== 'listed') {
+              return send(200, { ok: false, error: (list && list.reason) || '无法从 npm 源读取版本。' })
+            }
+            let newest = null
+            for (const item of list.versions || []) {
+              if (!newest || compareVersions(item.version, newest) > 0) newest = item.version
+            }
+            // Current installed version, to decide "already up to date".
+            let currentVersion = null
+            try {
+              const bundles = await ctx.pluginManager.listBundles()
+              const found = bundles.find((b) => b.name === name && b.installed)
+              currentVersion = found && found.version ? found.version : null
+            } catch { /* ignore */ }
+            if (!newest || (currentVersion && compareVersions(newest, currentVersion) <= 0)) {
+              return send(200, {
+                ok: true, upToDate: true, via: 'registry',
+                version: newest || currentVersion,
+                message: '来自 npm 源的版本不高于已安装的 ' + currentVersion + '，无需更新。',
+              })
+            }
+            const requestId = typeof body.requestId === 'string' && body.requestId
+              ? body.requestId
+              : 'offline-market-upgrade-' + Date.now()
+            const result = await ctx.pluginManager.updateBundle(name, newest, { registry, requestId })
+            const payload = installPayload(result && result.result)
+            return send(200, { ...payload, via: 'registry', fromVersion: (result && result.from) || currentVersion })
           }
 
+          // --- source path: re-download the remembered URL ---
+          if (!dir) return send(400, { ok: false, error: '尚未配置 tgz 目录，无法下载新版本。' })
           let downloaded
           try {
             downloaded = await downloadTgz(source, dir)
@@ -499,8 +614,7 @@ export function apply(ctx, config) {
             // Also backfill synced so a legacy source-backed install heals to "已最新".
             await recordSynced(name, currentVersion)
             return send(200, {
-              ok: true,
-              upToDate: true,
+              ok: true, upToDate: true, via: 'source',
               version: currentVersion,
               fromVersion: currentVersion,
               downloaded,
@@ -537,7 +651,7 @@ export function apply(ctx, config) {
             await recordFile(name, downloaded.path)
             await recordSynced(name, downloaded.version)
           }
-          return send(200, { ...payload, downloaded, deleted, fromVersion: currentVersion })
+          return send(200, { ...payload, via: 'source', downloaded, deleted, fromVersion: currentVersion })
         }
 
         // Per-row enable/disable. Self-protection: never let this plugin turn itself off.
