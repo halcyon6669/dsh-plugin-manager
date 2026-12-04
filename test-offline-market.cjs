@@ -762,7 +762,7 @@ const fetchStub = async (url) => {
     // --- a hung registry lookup must not hang the whole scan ---
     {
       const hungRoutes = {};
-      const hungConfig = { tgzDir: '', registry: 'https://registry.test/' };
+      const hungConfig = { tgzDir: '', registry: 'https://registry.test/', checkTimeoutMs: 250 };
       const hungCtx = {
         pluginManager: {
           listBundles: async () => [{ name: 'hung-plugin', version: '1.0.0', installed: true,
@@ -780,7 +780,7 @@ const fetchStub = async (url) => {
       const response = { writeHead: () => {}, end: (text) => { payload = JSON.parse(text); } };
       const t0 = Date.now();
       let watchdogFired = false;
-      const watchdog = new Promise(r => setTimeout(() => { watchdogFired = true; r('watchdog'); }, 4000));
+      const watchdog = new Promise(r => setTimeout(() => { watchdogFired = true; r('watchdog'); }, 2000));
       await Promise.race([
         hungRoutes['/plugins/offline-market/api'](request, response),
         watchdog,
@@ -789,7 +789,7 @@ const fetchStub = async (url) => {
       ok('a never-resolving registry lookup times out', () => {
         assert.ok(!watchdogFired, 'scan never completed (no timeout)');
         assert.ok(payload && payload.ok, 'the scan must still complete');
-        assert.ok(hungMs < 5000, 'elapsed=' + hungMs + 'ms (no timeout)');
+        assert.ok(hungMs < 2000, 'elapsed=' + hungMs + 'ms (no timeout)');
       });
       ok('timed-out row falls back to current', () => {
         const row = payload.rows.find(r => r.name === 'hung-plugin');

@@ -22,7 +22,9 @@ const STATE_FILE = '.dsh-offline-market.json'
 // ---------- version check cache (process-local, 5-minute TTL) ----------
 
 const CACHE_TTL = 5 * 60 * 1000
-const CHECK_TIMEOUT = 3 * 1000
+// A real registry lookup can take several seconds (version list + per-version
+// manifest checks), so leave headroom; the cap only matters for a hung lookup.
+const CHECK_TIMEOUT = 15 * 1000
 const CHECK_CONCURRENCY = 6
 const versionCache = new Map()
 
@@ -35,11 +37,11 @@ function withTimeout(promise, ms) {
   return Promise.race([promise, guard]).finally(() => clearTimeout(timer))
 }
 
-async function cachedVersion(key, loader, force) {
+async function cachedVersion(key, loader, force, timeout = CHECK_TIMEOUT) {
   const hit = versionCache.get(key)
   if (!force && hit && Date.now() - hit.at < CACHE_TTL) return { version: hit.version, cached: true }
   let version = null
-  try { version = await withTimeout(Promise.resolve().then(loader), CHECK_TIMEOUT) } catch { version = null }
+  try { version = await withTimeout(Promise.resolve().then(loader), timeout) } catch { version = null }
   if (version) versionCache.set(key, { version, at: Date.now() })
   return { version, cached: false }
 }
@@ -384,14 +386,16 @@ export function apply(ctx, config) {
     return newest
   }
 
-  function scanOptions(force) {
+  function scanOptions(force, timeout) {
+    const limit = timeout || (Number(config && config.checkTimeoutMs) || CHECK_TIMEOUT)
     return {
       force,
       registry: currentRegistry(),
       check: (bundle, registry) => cachedVersion(
         bundle.name + '|' + (registry || '') + '|' + bundle.version,
         () => newestFromRegistry(bundle.name, registry),
-        force
+        force,
+        limit
       ),
     }
   }
