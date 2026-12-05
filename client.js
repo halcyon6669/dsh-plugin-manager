@@ -24,8 +24,11 @@ window.__ModuleLoader__.load({
    outline. The base .om-batch rule must not touch background/border, because a
    single-class rule here would override .om-btn; only colour is set. */
 .om-batch:hover{opacity:.9}
+/* A dimmed colour still reads as that colour, so an unavailable batch button
+   looked available. Drop the colour entirely while disabled. */
+.om-batch:disabled{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-idle-primary);border-color:var(--dsw-alias-border-l2)}
 .om-batch-enable{background:var(--dsw-alias-state-success-primary);color:var(--dsw-alias-bg-base);border-color:var(--dsw-alias-state-success-primary)}
-.om-batch-disable{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-idle-primary);border-color:var(--dsw-alias-state-idle-primary)}
+.om-batch-disable{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);border-color:var(--dsw-alias-border-l2)}
 .om-batch-remove{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
 .om-actions{display:flex;gap:8px;flex:none;flex-wrap:wrap}
 .om-actions .om-btn{background:var(--dsw-alias-bg-layer-2);border-color:currentColor;font-weight:600}
@@ -33,6 +36,10 @@ window.__ModuleLoader__.load({
 .om-btn-remove{color:var(--dsw-alias-state-error-primary)}
 .om-list{display:flex;flex-direction:column;gap:8px}
 .om-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
+/* A ticked row must read as ticked: brand border plus a fill that actually
+   differs from the unselected row (bg-layer-2 is white in the light theme, so
+   the tint uses bg-overlay). */
+.om-row.om-row-selected{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-overlay)}
 .om-row-main{flex:1;min-width:0}
 .om-row-check{flex:none;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
 .om-select-all{flex:none;display:flex;align-items:center;gap:6px;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer;white-space:nowrap}
@@ -280,7 +287,7 @@ window.__ModuleLoader__.load({
               : h('div', { className: 'om-list' }, visibleRows.map((row) => {
                 const busy = busyName === row.name
                 // 行结构：[checkbox] 包名 / 状态 | 禁用/启用 | 卸载
-                return h('div', { className: 'om-row', key: row.name },
+                return h('div', { className: 'om-row' + (selected.has(row.name) ? ' om-row-selected' : ''), key: row.name },
                   h('input', {
                     type: 'checkbox', className: 'om-row-check',
                     checked: selected.has(row.name),

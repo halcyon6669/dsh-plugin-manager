@@ -1185,6 +1185,44 @@ const fetchStub = async (url) => {
           sel + ' needs its own coloured border: ' + body);
       }
     });
+    ok('a selected row is visibly different from an unselected one', () => {
+      // Report: "勾选 了 现在还是没有勾选时候的样子" — ticking a row changed
+      // nothing on screen. Selection must be visible on the row itself, and the
+      // batch buttons must not stay in their disabled tint while rows are
+      // selected. Opacity alone is not enough: 批量禁用 is a grey outline, whose
+      // enabled and disabled looks are nearly identical.
+      const cssStart = clientSrc.indexOf('const CSS = `');
+      const cssEnd = clientSrc.indexOf('`', cssStart + 'const CSS = `'.length);
+      const css = clientSrc.slice(cssStart, cssEnd);
+      const rowRule = /\.om-row\.om-row-selected\{([^}]*)\}/.exec(css);
+      assert.ok(rowRule, '.om-row-selected rule present');
+      assert.ok(/border-color:var\(--dsw-alias-brand-primary\)/.test(rowRule[1]),
+        'a selected row must take the brand border: ' + rowRule[1]);
+      assert.ok(/background:var\(--dsw-alias-bg-overlay\)/.test(rowRule[1]),
+        'a selected row needs a fill that differs from the unselected row: ' + rowRule[1]);
+      assert.ok(/'om-row' \+ \(selected\.has\(row\.name\) \? ' om-row-selected' : ''\)/.test(clientSrc),
+        'the row class must switch on selection');
+      // The batch buttons are disabled only while nothing is selected, and the
+      // disabled tint must be a real visual step away from the enabled look.
+      assert.ok(/om-batch\{[^}]*\}/.test(css) === false,
+        '.om-batch must not redeclare layout — .om-btn owns it');
+      const disabled = /\.om-btn:disabled\{([^}]*)\}/.exec(css);
+      assert.ok(disabled, '.om-btn:disabled rule present');
+      assert.ok(/opacity:\.\d+/.test(disabled[1]),
+        'disabled buttons must be dimmed: ' + disabled[1]);
+      // A dimmed green fill still reads as green, so an unavailable batch button
+      // kept looking available. It has to drop its colour when disabled.
+      const batchDisabled = /\.om-batch:disabled\{([^}]*)\}/.exec(css);
+      assert.ok(batchDisabled, '.om-batch:disabled rule present');
+      assert.ok(/color:var\(--dsw-alias-state-idle-primary\)/.test(batchDisabled[1]),
+        'a disabled batch button must fall back to the idle colour: ' + batchDisabled[1]);
+      assert.ok(/border-color:var\(--dsw-alias-border-l2\)/.test(batchDisabled[1]),
+        'a disabled batch button must fall back to the neutral border: ' + batchDisabled[1]);
+      const disableOn = /\.om-batch-disable\{([^}]*)\}/.exec(css);
+      assert.ok(disableOn, '.om-batch-disable rule present');
+      assert.ok(/color:var\(--dsw-alias-label-secondary\)/.test(disableOn[1]),
+        '批量禁用 must be readable once it becomes available: ' + disableOn[1]);
+    });
     ok('the row text column grows instead of floating to the middle', () => {
       // With space-between and a shrink-to-fit text column, the name block was
       // centred between the checkbox and the buttons — nothing like the
