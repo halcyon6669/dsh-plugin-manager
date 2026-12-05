@@ -1130,14 +1130,18 @@ const fetchStub = async (url) => {
       assert.strictEqual((clientSrc.match(/className: 'om-btn om-btn-outline'/g) || []).length, 4,
         'all four outline buttons inherit om-btn layout and disabled styling');
     });
-    ok('toolbar has select-all, search and five batch buttons in order', () => {
-      const order = ['全选', '按插件名称搜索', '批量更新', '批量启用', '批量禁用', '批量删除文件', '批量卸载'];
+    ok('toolbar has select-all, search and three batch buttons in order', () => {
+      const order = ['全选', '按插件名称搜索', '批量启用', '批量禁用', '批量卸载'];
       let cursor = -1;
       for (const label of order) {
         const at = clientSrc.indexOf(label, cursor + 1);
         assert.ok(at > cursor, label + ' out of order');
         cursor = at;
       }
+      // 批量更新 / 批量删除文件 were removed from the toolbar; the per-row
+      // 更新 / 删除文件 actions remain.
+      assert.ok(!/批量更新/.test(clientSrc), 'no batch update button');
+      assert.ok(!/批量删除文件/.test(clientSrc), 'no batch delete-file button');
     });
     ok('batch actions post to /batch', () => {
       assert.ok(/'\/batch'/.test(clientSrc));
@@ -1157,7 +1161,7 @@ const fetchStub = async (url) => {
         assert.ok(!/border:/.test(batchRule[0]),
           '.om-batch must not declare a border shorthand — it overrode the primary border: ' + batchRule[0]);
       }
-      for (const label of ['批量更新', '批量启用', '批量禁用', '批量删除文件', '批量卸载']) {
+      for (const label of ['批量启用', '批量禁用', '批量卸载']) {
         const at = clientSrc.indexOf("'" + label + "'");
         assert.ok(at > 0, label + ' button present');
         const tagStart = clientSrc.lastIndexOf("h('button'", at);
@@ -1166,7 +1170,7 @@ const fetchStub = async (url) => {
           label + ' must carry om-btn (layout) plus om-batch (colour): ' + tag.slice(0, 160));
       }
     });
-    ok('primary batch buttons are filled, the two destructive ones are tinted outlines', () => {
+    ok('batch enable is filled and batch remove is a tinted outline', () => {
       const start = clientSrc.indexOf('const CSS = `');
       const end = clientSrc.indexOf('`', start + 'const CSS = `'.length);
       const css = clientSrc.slice(start, end);
@@ -1174,19 +1178,14 @@ const fetchStub = async (url) => {
         const m = css.match(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{[^}]*\\}'));
         return m ? m[0] : '';
       };
-      // Reference image: 批量更新 is a solid grey pill, 批量启用 a solid green pill,
-      // 批量禁用 a faint violet outline, 批量删除文件 orange, 批量卸载 pink/red.
-      const primary = rule('.om-batch-update');
-      assert.ok(/background:var\(--dsw-alias-label-primary\)/.test(primary),
-        '批量更新 must be a filled primary button: ' + primary);
-      assert.ok(/color:var\(--dsw-alias-bg-base\)/.test(primary),
-        '批量更新 text must invert against the fill: ' + primary);
+      // 批量更新 / 批量删除文件 were removed; 批量启用 stays a solid green pill,
+      // 批量禁用 a faint violet outline, 批量卸载 pink/red.
       const enable = rule('.om-batch-enable');
       assert.ok(/background:var\(--dsw-alias-state-success-primary\)/.test(enable),
         '批量启用 must be a filled green button: ' + enable);
       assert.ok(/color:var\(--dsw-alias-bg-base\)/.test(enable),
         '批量启用 text must invert against the fill: ' + enable);
-      for (const sel of ['.om-batch-delete-file', '.om-batch-remove']) {
+      for (const sel of ['.om-batch-remove']) {
         const body = rule(sel);
         assert.ok(!/background:var\(--dsw-alias-label-primary\)/.test(body),
           sel + ' must stay a tinted outline, not a solid fill: ' + body);
@@ -1310,27 +1309,14 @@ const fetchStub = async (url) => {
     ok('uninstall renders only for removable rows', () => {
       assert.ok(/row\.removable \?/.test(clientSrc), 'removable gate');
     });
-    ok('batch update covers every updatable row when nothing is selected', () => {
-      const start = clientSrc.indexOf('const runBatch = useCallback(');
-      assert.ok(start >= 0, 'runBatch found');
-      const end = clientSrc.indexOf('}, [rows, selected, batchBusy, refresh])', start);
-      assert.ok(end > start, 'runBatch terminated');
-      const body = clientSrc.slice(start, end);
-      assert.ok(/action === 'update' && selected\.size === 0/.test(body),
-        'an empty selection must mean every updatable row');
-      assert.ok(/\['update', 'source', 'registry'\]\.includes\(r\.status\)/.test(body),
-        'only rows that can actually be updated are targeted');
-      assert.ok(/const names = targets\.map/.test(body), 'names derived from the resolved targets');
-    });
-    ok('批量更新 stays enabled with an empty selection while rows can be updated', () => {
-      assert.ok(/const updatable = rows\.filter\(\(r\) => \['update', 'source', 'registry'\]\.includes\(r\.status\)\)/.test(clientSrc),
-        'updatable subset computed');
-      assert.ok(/const canUpdate = chosen\.length[\s\S]{0,200}updatable\.length > 0/.test(clientSrc),
-        'canUpdate falls back to the updatable subset');
-    });
-    ok('destructive batch actions still require an explicit selection', () => {
+    ok('batch actions always require an explicit selection', () => {
       assert.ok(/const canRemove = chosen\.some/.test(clientSrc), 'remove needs a selection');
-      assert.ok(/const canDeleteFile = chosen\.some/.test(clientSrc), 'delete-file needs a selection');
+      assert.ok(!/canUpdate|canDeleteFile/.test(clientSrc), 'removed batch buttons have no leftover gate');
+      const start = clientSrc.indexOf('const runBatch = useCallback(');
+      const end = clientSrc.indexOf('}, [rows, selected, batchBusy, refresh])', start);
+      const body = clientSrc.slice(start, end);
+      assert.ok(/const names = rows\.filter\(\(r\) => selected\.has\(r\.name\)\)\.map\(\(r\) => r\.name\)/.test(body),
+        'targets come only from the selected rows');
     });
     ok('batch failures name every package that failed, not just the first', () => {
       const start = clientSrc.indexOf('const runBatch = useCallback(');

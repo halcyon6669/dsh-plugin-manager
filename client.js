@@ -31,14 +31,12 @@ window.__ModuleLoader__.load({
 .om-btn-outline:hover{opacity:.9}
 .om-btn-ghost{background:transparent;border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
 .om-btn-ghost:hover{opacity:.9}
-/* Batch toolbar: the two safe actions are filled, the destructive ones are
-   tinted outlines. The base .om-batch rule must not touch background/border,
-   because a single-class rule here would override .om-btn; only colour is set. */
+/* Batch toolbar: the safe action is filled, the destructive one is a tinted
+   outline. The base .om-batch rule must not touch background/border, because a
+   single-class rule here would override .om-btn; only colour is set. */
 .om-batch:hover{opacity:.9}
-.om-batch-update{background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-base);border-color:var(--dsw-alias-label-primary)}
 .om-batch-enable{background:var(--dsw-alias-state-success-primary);color:var(--dsw-alias-bg-base);border-color:var(--dsw-alias-state-success-primary)}
 .om-batch-disable{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-idle-primary);border-color:var(--dsw-alias-state-idle-primary)}
-.om-batch-delete-file{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 .om-batch-remove{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
 .om-actions{display:flex;gap:8px;flex:none;flex-wrap:wrap}
 .om-actions .om-btn{background:var(--dsw-alias-bg-layer-2);border-color:currentColor;font-weight:600}
@@ -430,24 +428,17 @@ window.__ModuleLoader__.load({
         }
       }, [refresh])
 
-      // Rows that have a newer version to move to. When nothing is selected,
-      // 批量更新 applies to exactly this set (Spec §3.6 note on the toolbar).
-      const updatable = rows.filter((r) => ['update', 'source', 'registry'].includes(r.status))
-      const updateCount = updatable.length
+      // Stats line still counts updatable rows; updating itself is a per-row action.
+      const updateCount = rows.filter((r) => ['update', 'source', 'registry'].includes(r.status)).length
       const installCount = rows.filter((r) => r.status === 'install').length
       const keyword = query.trim().toLowerCase()
       const visibleRows = keyword
         ? rows.filter((r) => String(r.name || '').toLowerCase().indexOf(keyword) !== -1)
         : rows
       const chosen = rows.filter((r) => selected.has(r.name))
-      // 批量更新 doubles as "update everything" when no row is ticked; the four
-      // destructive actions stay gated on an explicit selection.
-      const canUpdate = chosen.length
-        ? chosen.some((r) => ['update', 'source', 'registry'].includes(r.status))
-        : updatable.length > 0
+      // The two remaining batch actions stay gated on an explicit selection.
       const canEnable = chosen.some((r) => !r.enabled)
       const canDisable = chosen.some((r) => r.enabled)
-      const canDeleteFile = chosen.some((r) => !!r.basename)
       const canRemove = chosen.some((r) => r.installed && r.removable)
       const allChecked = rows.length > 0 && chosen.length === rows.length
       const someChecked = chosen.length > 0 && !allChecked
@@ -471,16 +462,11 @@ window.__ModuleLoader__.load({
       }, [rows, allChecked])
 
       const runBatch = useCallback(async (action) => {
-        const targets = action === 'update' && selected.size === 0
-          ? rows.filter((r) => ['update', 'source', 'registry'].includes(r.status))
-          : rows.filter((r) => selected.has(r.name))
-        const names = targets.map((r) => r.name)
+        const names = rows.filter((r) => selected.has(r.name)).map((r) => r.name)
         if (!names.length || batchBusy) return
         const label = {
-          update: '更新',
           enable: '启用',
           disable: '禁用',
-          'delete-file': '删除文件',
           remove: '卸载',
         }[action]
         setBatchBusy(true)
@@ -637,12 +623,6 @@ window.__ModuleLoader__.load({
             onKeyDown: (event) => { if (event.key === 'Escape') setQuery('') },
           }),
           h('button', {
-            type: 'button', className: 'om-btn om-batch om-batch-update',
-            disabled: batchBusy || !canUpdate,
-            title: chosen.length ? '更新选中的插件' : '未勾选任何行时更新全部可更新插件',
-            onClick: () => runBatch('update'),
-          }, '批量更新'),
-          h('button', {
             type: 'button', className: 'om-btn om-batch om-batch-enable',
             disabled: batchBusy || !canEnable, onClick: () => runBatch('enable'),
           }, '批量启用'),
@@ -650,10 +630,6 @@ window.__ModuleLoader__.load({
             type: 'button', className: 'om-btn om-batch om-batch-disable',
             disabled: batchBusy || !canDisable, onClick: () => runBatch('disable'),
           }, '批量禁用'),
-          h('button', {
-            type: 'button', className: 'om-btn om-batch om-batch-delete-file',
-            disabled: batchBusy || !canDeleteFile, onClick: () => runBatch('delete-file'),
-          }, '批量删除文件'),
           h('button', {
             type: 'button', className: 'om-btn om-batch om-batch-remove',
             disabled: batchBusy || !canRemove, onClick: () => runBatch('remove'),
