@@ -6,7 +6,7 @@
 #
 #   Provider:   GitHub Actions
 #   Owner:      halcyon6669
-#   Repository: dsh-offline-market
+#   Repository: dsh-plugin-manager
 #   Workflow:   publish.yml        (basename only, not the full path)
 #   Environment: (leave blank)
 #   Allowed actions: tick "npm publish" (direct publish) -- this workflow uses

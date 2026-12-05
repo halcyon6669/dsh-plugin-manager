@@ -1,7 +1,7 @@
 {
   "name": "dsh-offline-market",
   "version": "1.2.0",
-  "description": "离线插件市场：本地 tgz 安装/更新，远程 tgz 先下载到本地再装，来源显示为本地路径。 · Offline plugin market: install/update from local tgz; remote tgz is downloaded locally first so the source shows a local path.",
+  "description": "DSH 插件管理标签页：列出已安装插件，逐行禁用/启用/卸载，支持勾选批量操作。 · Plugin manager tab for DeepSeek Harness: list installed plugins, disable/enable/uninstall individually or in batches.",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -23,18 +23,15 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/halcyon6669/dsh-offline-market.git"
+    "url": "git+https://github.com/halcyon6669/dsh-plugin-manager.git"
   },
-  "homepage": "https://github.com/halcyon6669/dsh-offline-market#readme",
-  "bugs": "https://github.com/halcyon6669/dsh-offline-market/issues",
+  "homepage": "https://github.com/halcyon6669/dsh-plugin-manager#readme",
+  "bugs": "https://github.com/halcyon6669/dsh-plugin-manager/issues",
   "keywords": [
     "deepseek-harness",
     "dsh-plugin",
-    "plugin-market",
-    "offline-market",
-    "offline-install",
-    "tgz",
-    "plugin-manager"
+    "plugin-manager",
+    "deepseek-harness"
   ],
   "publishConfig": {
     "access": "public",

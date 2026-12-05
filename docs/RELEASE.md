@@ -1,7 +1,9 @@
 # 发布与升级操作说明
 
 `dsh-offline-market` 发布在 npm：<https://www.npmjs.com/package/dsh-offline-market>。
-源码与发布流水线在 GitHub：<https://github.com/halcyon6669/dsh-offline-market>。
+源码与发布流水线在 GitHub：<https://github.com/halcyon6669/dsh-plugin-manager>。
+
+> npm 包名保持为 `dsh-offline-market`（历史发布名，不变以免破坏已安装用户）；源码仓库已改名为 `dsh-plugin-manager`。
 
 ## 一、用户怎么装 / 怎么升级
 
@@ -13,7 +15,7 @@ dsh plugin add dsh-offline-market
 
 或在 DSH「插件 → 添加插件」对话框里粘贴包名 `dsh-offline-market`、远程 `.tgz` 直链或本地 tgz/目录后安装。
 
-升级：重新执行同一条命令即可（pnpm 会用新版本覆盖旧版本，无需先卸载）。插件页本身的「离线更新 / 安装」标签页也支持从来源 URL 或本地 tgz 更新其它插件。
+升级：重新执行同一条命令即可（pnpm 会用新版本覆盖旧版本，无需先卸载）。旧的「离线更新 / 安装」标签页已改为「插件管理」，只做已装插件的启用 / 禁用 / 卸载。
 
 ## 二、维护者怎么发新版本
 
@@ -54,7 +56,7 @@ dsh plugin add dsh-offline-market
 
 - Provider: **GitHub Actions**
 - Owner: **halcyon6669**
-- Repository: **dsh-offline-market**
+- Repository: **dsh-plugin-manager**
 - Workflow filename: **publish.yml**（只填文件名，含 `.yml`）
 - Environment: **留空**
 - Allowed actions: 勾选 **npm publish（direct publish）** —— 本流水线用的是 `npm publish`，不是 staged-publish。
