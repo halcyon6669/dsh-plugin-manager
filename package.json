@@ -1,5 +1,5 @@
 {
-  "name": "dsh-offline-market",
+  "name": "dsh-plugin-manager",
   "version": "1.2.0",
   "description": "DSH 插件管理标签页：列出已安装插件，逐行禁用/启用/卸载，支持勾选批量操作。 · Plugin manager tab for DeepSeek Harness: list installed plugins, disable/enable/uninstall individually or in batches.",
   "type": "module",

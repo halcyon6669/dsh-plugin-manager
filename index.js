@@ -1,4 +1,4 @@
-/** Host half of dsh-offline-market — the unified offline plugin manager.
+/** Host half of dsh-plugin-manager — the unified plugin manager.
  *
  * The user-configured tgz directory serves two purposes:
  *   1. Remote tgz URLs are downloaded into it and installed from the LOCAL `file:`
@@ -18,6 +18,10 @@ export const inject = ['webServer', 'pluginManager', 'configEditor']
 
 const API_PREFIX = '/plugins/offline-market/api'
 const STATE_FILE = '.dsh-offline-market.json'
+// The bundle may be installed under either name: `dsh-plugin-manager` is the
+// new npm name, `dsh-offline-market` is the legacy name an upgraded user may
+// still have. Never let the manager disable or remove itself under either.
+const SELF_NAMES = new Set(['dsh-plugin-manager', 'dsh-offline-market'])
 
 // ---------- version check cache (process-local, 5-minute TTL) ----------
 
@@ -367,7 +371,7 @@ async function collectBundles(ctx, config, options) {
   for (const bundle of bundles || []) {
     if (!bundle || !bundle.installed || !bundle.name || !bundle.version) continue
     if (bundle.availability === 'installation') continue
-    if (bundle.name === 'dsh-offline-market') continue
+    if (SELF_NAMES.has(bundle.name)) continue
     candidates.push(bundle)
   }
   // Update checks hit the registry; run them with a bounded fan-out so a cold
@@ -912,8 +916,8 @@ export function apply(ctx, config) {
           if (typeof body.enabled !== 'boolean') {
             return send(400, { ok: false, error: 'enabled 必须是布尔值。' })
           }
-          if (name === 'dsh-offline-market') {
-            return send(400, { ok: false, error: '不能在本插件自己的页面里启用或禁用 dsh-offline-market。' })
+          if (SELF_NAMES.has(name)) {
+            return send(400, { ok: false, error: '不能在本插件自己的页面里启用或禁用 ' + name + '。' })
           }
           return send(200, { name, ...(await runEnable(name, body.enabled)) })
         }
@@ -962,8 +966,8 @@ export function apply(ctx, config) {
           for (const entry of body.names) {
             const name = String(entry || '').trim()
             try {
-              if (name === 'dsh-offline-market') {
-                throw new Error('不能在本插件自己的页面里启用或禁用 dsh-offline-market。')
+              if (SELF_NAMES.has(name)) {
+                throw new Error('不能在本插件自己的页面里启用或禁用 ' + name + '。')
               }
               const outcome = await ACTIONS[action](name)
               results.push({ name, ok: outcome && outcome.ok !== false,

@@ -62,9 +62,9 @@ jobs:
         run: |
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
-          live="$(npm view "dsh-offline-market@${version}" version --prefer-online 2>/dev/null || true)"
+          live="$(npm view "dsh-plugin-manager@${version}" version --prefer-online 2>/dev/null || true)"
           if [ "$live" = "$version" ]; then
-            echo "dsh-offline-market@${version} is already published; nothing to do."
+            echo "dsh-plugin-manager@${version} is already published; nothing to do."
             echo "already_published=true" >> "$GITHUB_OUTPUT"
           else
             echo "already_published=false" >> "$GITHUB_OUTPUT"
@@ -97,9 +97,9 @@ jobs:
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
           for attempt in $(seq 1 20); do
-            live="$(npm view "dsh-offline-market@${version}" version --prefer-online 2>/dev/null || true)"
+            live="$(npm view "dsh-plugin-manager@${version}" version --prefer-online 2>/dev/null || true)"
             if [ "$live" = "$version" ]; then
-              echo "dsh-offline-market@${version} is live"
+              echo "dsh-plugin-manager@${version} is live"
               exit 0
             fi
             echo "attempt ${attempt}/20: registry says '${live:-<missing>}', retrying in 15s"

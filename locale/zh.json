@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "离线插件市场",
-    "description": "从本地 tgz 安装或更新插件；远程 tgz 先下载到本地再安装，来源显示为本地路径。",
+    "title": "DSH 插件管理",
+    "description": "列出已安装插件，逐行禁用/启用/卸载，支持勾选后批量操作。",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -150,6 +150,7 @@ const fetchStub = async (url) => {
       { name: 'demo-plugin', version: '1.0.0', installed: true, availability: 'profile', enabled: true, removable: true },
       { name: 'fresh-plugin', version: '0.1.0', installed: true, availability: 'profile', enabled: true, removable: true },
       { name: 'dsh-offline-market', version: '1.1.0', installed: true, availability: 'profile', enabled: true, removable: true },
+      { name: 'dsh-plugin-manager', version: '1.2.0', installed: true, availability: 'profile', enabled: true, removable: true },
       { name: 'dsh-base', version: '0.0.1', installed: true, availability: 'installation', enabled: true, removable: false },
     ];
     const ctx = {
@@ -217,9 +218,10 @@ const fetchStub = async (url) => {
       assert.strictEqual(row.enabled, true);
       assert.strictEqual(typeof row.removable, 'boolean');
     });
-    ok('never lists itself or installation-provided bundles', () => {
+    ok('never lists itself (old or new name) or installation-provided bundles', () => {
       const names = bundles.payload.rows.map(r => r.name);
-      assert.ok(!names.includes('dsh-offline-market'), 'must not list itself');
+      assert.ok(!names.includes('dsh-offline-market'), 'must not list itself under the legacy name');
+      assert.ok(!names.includes('dsh-plugin-manager'), 'must not list itself under the new name');
       assert.ok(!names.includes('dsh-base'), 'must not list installation bundles');
     });
     ok('reports scan stats with ms/checked/cached', () => {

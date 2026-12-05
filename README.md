@@ -2,7 +2,7 @@
 
 在 DeepSeek Harness 的「插件」页增加一个「插件管理」标签页：列出当前 profile 已安装的插件，逐行**禁用 / 启用 / 卸载**，并可勾选后批量操作。
 
-> npm 包名仍为 `dsh-offline-market`（历史发布名，保持不变以免破坏已安装用户）；源码仓库已改名为 `dsh-plugin-manager`。
+> npm 包名与源码仓库均为 `dsh-plugin-manager`（v1.2.0 起；旧名 `dsh-offline-market` 已废弃）。
 
 ## 功能
 
@@ -18,17 +18,17 @@
 从 npm 安装（`dsh plugin add` 接受包名）：
 
 ```
-dsh plugin add dsh-offline-market
+dsh plugin add dsh-plugin-manager
 ```
 
-或在 DSH「插件 → 添加插件」对话框里粘贴包名 `dsh-offline-market` 安装。
+或在 DSH「插件 → 添加插件」对话框里粘贴包名 `dsh-plugin-manager` 安装。
 
 ## 升级
 
 重新执行同一条命令即可（pnpm 用新版本覆盖旧版本，无需先卸载）：
 
 ```
-dsh plugin add dsh-offline-market
+dsh plugin add dsh-plugin-manager
 ```
 
 ## 使用约定
