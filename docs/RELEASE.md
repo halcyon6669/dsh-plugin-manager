@@ -48,18 +48,25 @@ dsh plugin add @halcyon6669/dsh-plugin-manager
 
 5. GitHub Actions（`.github/workflows/publish.yml`）会：校验 tag 与 package.json 版本一致 → 语法检查 → 跑单测 → `npm pack --dry-run` → `npm publish --access public --provenance` → 轮询 registry 直到确认上线。
    - 若该版本已在 npm 上，流水线会**自动跳过**发布（幂等），重复推 tag 不会报错。
-   - 可在 Actions 页面用 `workflow_dispatch` 手动触发。
+   - 可在 Actions 页面用 `workflow_dispatch` 手动触发；此时 ref 是分支而非 tag，跳过 tag/版本一致性校验，以 `package.json` 的版本为准。
 
-## 三、npm 端一次性配置（仅首次需要）
+## 三、npm 端一次性配置（已完成，仅换包名时需要重做）
 
-在 <https://www.npmjs.com/package/@halcyon6669/dsh-plugin-manager/settings/access> 配置 trusted publisher：
+trusted publisher 已于 v1.2.0 配好，`v*` tag 推送即可自动发布，不再需要 token。配置值：
 
 - Provider: **GitHub Actions**
 - Owner: **halcyon6669**
 - Repository: **dsh-plugin-manager**
 - Workflow filename: **publish.yml**（只填文件名，含 `.yml`）
 - Environment: **留空**
-- Allowed actions: 勾选 **npm publish（direct publish）** —— 本流水线用的是 `npm publish`，不是 staged-publish。
+- Allowed actions: **npm publish** 与 **npm stage publish** 都需勾选（本流水线用 `npm publish`；npm 实际登记了 `createPackage` + `createStagedPackage` 两项权限）
+
+配置命令（需一次安全密钥）：
+
+```
+npm trust github @halcyon6669/dsh-plugin-manager \
+  --file publish.yml --repo halcyon6669/dsh-plugin-manager --allow-publish
+```
 
 注意：新创建的 trusted publisher 配置必须在 **2 天内完成首次发布**，否则过期需删除重建。
 
@@ -81,6 +88,7 @@ dsh plugin add @halcyon6669/dsh-plugin-manager
 版本记录：
 
 - `1.1.0`（旧包名 `dsh-offline-market`）：走 stage + approve 上线。registry 里残留占位版本 `0.0.0-stage`，但 `dist-tags.latest` 正常，不影响安装。
-- `1.2.0`（新包名 `@halcyon6669/dsh-plugin-manager`，显示名「DSH 插件管理」）：同样走 stage + approve 上线，但那次 OIDC workflow 因 trusted publisher 未配置而 404 失败，所以第 3 节的配置目前**仍是待办**。
+- `1.2.0`（新包名 `@halcyon6669/dsh-plugin-manager`，显示名「DSH 插件管理」）：走 stage + approve 上线；当时 OIDC workflow 因 trusted publisher 未配置而 404 失败，之后已补配（见第 3 节），此后 tag 推送可直接自动发布。
+- `1.2.0` 之后：`npm trust github` 已完成配置，`permissions: createPackage + createStagedPackage`。
 
-安全提醒：调试期间在对话里出现过若干 npm token（`npm_ceUz...` / `npm_hgNd...` / `npm_TMEn...` / `npm_aefE...`），如果不再使用应在 npm 网页全部 revoke；并确认 `~/.npmrc` 里只剩需要保留的那一个。
+安全提醒：调试期间在对话里出现过若干 npm token（`npm_ceUz...` / `npm_hgNd...` / `npm_TMEn...` / `npm_aefE...` / `npm_baFf...` / `npm_l2Xg...`），trusted publisher 已配好后这些都不再需要，应全部 revoke，并确认 `~/.npmrc` 只剩必要项。

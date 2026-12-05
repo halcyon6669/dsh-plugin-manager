@@ -50,10 +50,14 @@ jobs:
         run: |
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
-          expected="${GITHUB_REF_NAME#v}"
-          if [ "$version" != "$expected" ]; then
-            echo "tag ${GITHUB_REF_NAME} does not match package.json ${version}"
-            exit 1
+          # On a tag push the ref name must match; workflow_dispatch runs on a
+          # branch, so there is no tag to compare and package.json wins.
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            expected="${GITHUB_REF_NAME#v}"
+            if [ "$version" != "$expected" ]; then
+              echo "tag ${GITHUB_REF_NAME} does not match package.json ${version}"
+              exit 1
+            fi
           fi
           echo "publishing ${version}"
 
