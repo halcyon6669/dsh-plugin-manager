@@ -92,4 +92,4 @@ npm trust github @halcyon6669/dsh-plugin-manager \
 - `1.2.1`：**首次完全走 GitHub Actions OIDC 自动发布**。推 `v1.2.1` tag 后流水线 `npm publish` 成功，registry 带回 SLSA provenance（`predicateType: https://slsa.dev/provenance/v1`）。至此自动发布链路已验证可用，日常发版只需 bump 版本 + 推 tag。
 - 旧包 `dsh-offline-market` 的残留暂存记录已清空（`npm stage list` 返回 `[]`）。
 
-安全提醒：调试期间在对话里出现过若干 npm token（`npm_ceUz...` / `npm_hgNd...` / `npm_TMEn...` / `npm_aefE...` / `npm_baFf...` / `npm_l2Xg...`），trusted publisher 已配好后这些都不再需要，应全部 revoke，并确认 `~/.npmrc` 只剩必要项。
+安全提醒：调试期间在对话里出现过若干 npm access token（含绕过 2FA 的 write token），trusted publisher 配好后这些都不再需要，应全部 revoke，并确认 `~/.npmrc` 只剩必要项。
