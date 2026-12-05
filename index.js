@@ -1,4 +1,4 @@
-/** Host half of dsh-plugin-manager — the unified plugin manager.
+/** Host half of @halcyon6669/dsh-plugin-manager — the unified plugin manager.
  *
  * The user-configured tgz directory serves two purposes:
  *   1. Remote tgz URLs are downloaded into it and installed from the LOCAL `file:`
@@ -18,10 +18,10 @@ export const inject = ['webServer', 'pluginManager', 'configEditor']
 
 const API_PREFIX = '/plugins/offline-market/api'
 const STATE_FILE = '.dsh-offline-market.json'
-// The bundle may be installed under either name: `dsh-plugin-manager` is the
-// new npm name, `dsh-offline-market` is the legacy name an upgraded user may
-// still have. Never let the manager disable or remove itself under either.
-const SELF_NAMES = new Set(['dsh-plugin-manager', 'dsh-offline-market'])
+// The bundle may be installed under either name: `@halcyon6669/dsh-plugin-manager`
+// is the new npm name, `dsh-offline-market` is the legacy name an upgraded user
+// may still have. Never let the manager disable or remove itself under either.
+const SELF_NAMES = new Set(['@halcyon6669/dsh-plugin-manager', 'dsh-offline-market'])
 
 // ---------- version check cache (process-local, 5-minute TTL) ----------
 

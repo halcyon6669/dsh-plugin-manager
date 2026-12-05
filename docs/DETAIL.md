@@ -2,7 +2,7 @@
 
 一个 DSH 插件：在「插件」页增加「插件管理」标签页，列出当前 profile 已安装的插件，提供逐行**禁用 / 启用 / 卸载**与勾选后的**批量启用 / 批量禁用 / 批量卸载**。
 
-> npm 包名与源码仓库均为 `dsh-plugin-manager`（v1.2.0 起；旧名 `dsh-offline-market` 已废弃）。
+> npm 包名为 `@halcyon6669/dsh-plugin-manager`，源码仓库为 `halcyon6669/dsh-plugin-manager`（v1.2.0 起；旧名 `dsh-offline-market` 已废弃）。
 
 ## 工作方式
 

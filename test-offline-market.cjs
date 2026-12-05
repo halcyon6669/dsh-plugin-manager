@@ -150,7 +150,7 @@ const fetchStub = async (url) => {
       { name: 'demo-plugin', version: '1.0.0', installed: true, availability: 'profile', enabled: true, removable: true },
       { name: 'fresh-plugin', version: '0.1.0', installed: true, availability: 'profile', enabled: true, removable: true },
       { name: 'dsh-offline-market', version: '1.1.0', installed: true, availability: 'profile', enabled: true, removable: true },
-      { name: 'dsh-plugin-manager', version: '1.2.0', installed: true, availability: 'profile', enabled: true, removable: true },
+      { name: '@halcyon6669/dsh-plugin-manager', version: '1.2.0', installed: true, availability: 'profile', enabled: true, removable: true },
       { name: 'dsh-base', version: '0.0.1', installed: true, availability: 'installation', enabled: true, removable: false },
     ];
     const ctx = {
@@ -221,7 +221,7 @@ const fetchStub = async (url) => {
     ok('never lists itself (old or new name) or installation-provided bundles', () => {
       const names = bundles.payload.rows.map(r => r.name);
       assert.ok(!names.includes('dsh-offline-market'), 'must not list itself under the legacy name');
-      assert.ok(!names.includes('dsh-plugin-manager'), 'must not list itself under the new name');
+      assert.ok(!names.includes('@halcyon6669/dsh-plugin-manager'), 'must not list itself under the new name');
       assert.ok(!names.includes('dsh-base'), 'must not list installation bundles');
     });
     ok('reports scan stats with ms/checked/cached', () => {
@@ -553,9 +553,14 @@ const fetchStub = async (url) => {
     const badEnable = await req('POST', '/plugins/offline-market/api/enable', { name: 'demo-plugin' });
     ok('POST /enable without boolean enabled -> 400', () => assert.strictEqual(badEnable.status, 400));
     const selfEnable = await req('POST', '/plugins/offline-market/api/enable', { name: 'dsh-offline-market', enabled: false });
-    ok('refuses to disable itself', () => {
+    ok('refuses to disable itself (legacy name)', () => {
       assert.strictEqual(selfEnable.status, 400);
       assert.ok(/offline-market/.test(selfEnable.payload.error));
+    });
+    const selfEnableNew = await req('POST', '/plugins/offline-market/api/enable', { name: '@halcyon6669/dsh-plugin-manager', enabled: false });
+    ok('refuses to disable itself (new scoped name)', () => {
+      assert.strictEqual(selfEnableNew.status, 400);
+      assert.ok(/dsh-plugin-manager/.test(selfEnableNew.payload.error));
     });
 
     // --- POST /delete-file ---
@@ -639,10 +644,19 @@ const fetchStub = async (url) => {
     const batchSelfEnable = await req('POST', '/plugins/offline-market/api/batch', {
       action: 'enable', names: ['dsh-offline-market'],
     });
-    ok('batch refuses to enable itself', () => {
+    ok('batch refuses to enable itself (legacy name)', () => {
       assert.strictEqual(batchSelfEnable.status, 200);
       assert.strictEqual(batchSelfEnable.payload.failCount, 1);
       assert.strictEqual(batchSelfEnable.payload.results[0].message, '不能在本插件自己的页面里启用或禁用 dsh-offline-market。');
+      assert.strictEqual(selfEnableCalls, 1, 'still no self-disable/enable call');
+    });
+    const batchSelfNew = await req('POST', '/plugins/offline-market/api/batch', {
+      action: 'disable', names: ['@halcyon6669/dsh-plugin-manager'],
+    });
+    ok('batch refuses to act on itself under the new scoped name', () => {
+      assert.strictEqual(batchSelfNew.status, 200);
+      assert.strictEqual(batchSelfNew.payload.failCount, 1);
+      assert.strictEqual(batchSelfNew.payload.results[0].message, '不能在本插件自己的页面里启用或禁用 @halcyon6669/dsh-plugin-manager。');
       assert.strictEqual(selfEnableCalls, 1, 'still no self-disable/enable call');
     });
 

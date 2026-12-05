@@ -1,19 +1,19 @@
 # 发布与升级操作说明
 
-`dsh-plugin-manager` 发布在 npm：<https://www.npmjs.com/package/dsh-plugin-manager>。
+`@halcyon6669/dsh-plugin-manager` 发布在 npm：<https://www.npmjs.com/package/@halcyon6669/dsh-plugin-manager>。
 源码与发布流水线在 GitHub：<https://github.com/halcyon6669/dsh-plugin-manager>。
 
-> npm 包名与源码仓库均为 `dsh-plugin-manager`（v1.2.0 起；旧名 `dsh-offline-market` 已废弃）。
+> npm 包名为 `@halcyon6669/dsh-plugin-manager`，源码仓库为 `halcyon6669/dsh-plugin-manager`（v1.2.0 起；旧名 `dsh-offline-market` 已废弃）。`@halcyon6669` 是 halcyon6669 自己的 npm scope，无作用域的 `dsh-plugin-manager` 已被他人占用。
 
 ## 一、用户怎么装 / 怎么升级
 
 安装（首次）：
 
 ```
-dsh plugin add dsh-plugin-manager
+dsh plugin add @halcyon6669/dsh-plugin-manager
 ```
 
-或在 DSH「插件 → 添加插件」对话框里粘贴包名 `dsh-plugin-manager`、远程 `.tgz` 直链或本地 tgz/目录后安装。
+或在 DSH「插件 → 添加插件」对话框里粘贴包名 `@halcyon6669/dsh-plugin-manager`、远程 `.tgz` 直链或本地 tgz/目录后安装。
 
 升级：重新执行同一条命令即可（pnpm 会用新版本覆盖旧版本，无需先卸载）。旧的「离线更新 / 安装」标签页已改为「插件管理」，只做已装插件的启用 / 禁用 / 卸载。
 
@@ -52,7 +52,7 @@ dsh plugin add dsh-plugin-manager
 
 ## 三、npm 端一次性配置（仅首次需要）
 
-在 <https://www.npmjs.com/package/dsh-plugin-manager/settings/access> 配置 trusted publisher：
+在 <https://www.npmjs.com/package/@halcyon6669/dsh-plugin-manager/settings/access> 配置 trusted publisher：
 
 - Provider: **GitHub Actions**
 - Owner: **halcyon6669**

@@ -1,6 +1,6 @@
 - insert:
     - id: offline-market
-      name: 'dsh-plugin-manager'
+      name: '@halcyon6669/dsh-plugin-manager'
       config:
         tgzDir: ''
         registry: ''
