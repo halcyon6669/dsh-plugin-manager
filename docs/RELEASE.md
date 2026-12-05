@@ -19,7 +19,7 @@ dsh plugin add @halcyon6669/dsh-plugin-manager
 
 ## 二、维护者怎么发新版本
 
-发布采用 GitHub Actions + npm OIDC trusted publishing，**不需要任何 npm token**。
+发布优先走 GitHub Actions + npm OIDC trusted publishing（不需要任何 npm token）；但**必须先在第 3 节把 trusted publisher 配好**，否则流水线会在 `npm publish` 处拿到 E404（npm 把「无发布权限」也回成 404）。未配置时退回第 5 节的 staged publish 流程。
 
 1. 改代码，跑本地校验：
 
@@ -63,10 +63,24 @@ dsh plugin add @halcyon6669/dsh-plugin-manager
 
 注意：新创建的 trusted publisher 配置必须在 **2 天内完成首次发布**，否则过期需删除重建。
 
-## 四、本包 1.1.0 发布历史（备查）
+## 四、发布历史（备查）
 
-`1.1.0` 因账号 2FA 是 WebAuthn 安全密钥（非验证器 App 的 6 位码），bypass-2FA token 又只允许 staged publish，最终通过 `npm stage publish` + 浏览器完成安全密钥验证后的 `npm stage approve` 发布上线。因此：
+本包账户的 2FA 是 **WebAuthn 安全密钥**（`npm profile get` → `tfa.mode = auth-and-writes`），验证器 App 的 6 位 TOTP 对它无效。需要人工发布时只有一条路：
 
-- registry 里残留一个占位版本 `0.0.0-stage`，但 `dist-tags.latest = 1.1.0`，不影响安装。
-- 对话中曾暴露过几个 npm token（`npm_ceUz...` / `npm_hgNd...` / `npm_TMEn...`），发布完成后应全部在 npm 网页 revoke。
-- 后续版本一律走上面的 OIDC tag 流程，不再需要任何 token 或安全密钥交互。
+1. `npm stage publish . --access public --provenance=false --json` —— **这一步不需要 2FA**，tarball 进 registry 暂存区并长期保留。
+2. `npm stage approve <stage-id> --json` —— 触发 2FA，报 `EOTP` 并返回 `authUrl` / `doneUrl`（**只有 `--json` 才给明文**，普通输出会打码成 `***`）。
+3. 在浏览器打开 `https://www.npmjs.com/auth/cli/<uuid>` 完成安全密钥验证（**不是** `/login/<uuid>`，后者 404）。会话约 5 分钟过期。
+4. 轮询 `doneUrl`：200 时返回 16 位 token（`retry-after` 单位是**秒**），立刻 `npm stage approve <stage-id> --otp=<token>`。
+
+踩过的坑：
+
+- npm 把「无发布权限」也回成 `E404 PUT ... Not found`。CI 里看到 404 先查 trusted publisher，不要怀疑包名。
+- 无作用域名 `dsh-plugin-manager` / `dsh-plugin-hub` / `dsh-bundle-manager` 都已被他人占用，必须用 `@halcyon6669/` 作用域。
+- `npm publish --stage` 是错误用法（未知配置项），正确是 `npm stage publish`。
+
+版本记录：
+
+- `1.1.0`（旧包名 `dsh-offline-market`）：走 stage + approve 上线。registry 里残留占位版本 `0.0.0-stage`，但 `dist-tags.latest` 正常，不影响安装。
+- `1.2.0`（新包名 `@halcyon6669/dsh-plugin-manager`，显示名「DSH 插件管理」）：同样走 stage + approve 上线，但那次 OIDC workflow 因 trusted publisher 未配置而 404 失败，所以第 3 节的配置目前**仍是待办**。
+
+安全提醒：调试期间在对话里出现过若干 npm token（`npm_ceUz...` / `npm_hgNd...` / `npm_TMEn...` / `npm_aefE...`），如果不再使用应在 npm 网页全部 revoke；并确认 `~/.npmrc` 里只剩需要保留的那一个。
