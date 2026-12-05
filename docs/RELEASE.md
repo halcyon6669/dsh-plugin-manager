@@ -19,7 +19,7 @@ dsh plugin add @halcyon6669/dsh-plugin-manager
 
 ## 二、维护者怎么发新版本
 
-发布优先走 GitHub Actions + npm OIDC trusted publishing（不需要任何 npm token）；但**必须先在第 3 节把 trusted publisher 配好**，否则流水线会在 `npm publish` 处拿到 E404（npm 把「无发布权限」也回成 404）。未配置时退回第 5 节的 staged publish 流程。
+发布走 GitHub Actions + npm OIDC trusted publishing，不需要任何 npm token，日常发版就是「bump 版本 → 提交 → 推 tag」。trusted publisher 已配置好（见第 3 节）；若日后换包名或换仓库，必须重新配置，否则流水线会在 `npm publish` 处拿到 E404（npm 把「无发布权限」也回成 404）。
 
 1. 改代码，跑本地校验：
 
@@ -52,7 +52,7 @@ dsh plugin add @halcyon6669/dsh-plugin-manager
 
 ## 三、npm 端一次性配置（已完成，仅换包名时需要重做）
 
-trusted publisher 已于 v1.2.0 配好，`v*` tag 推送即可自动发布，不再需要 token。配置值：
+trusted publisher 已配置，`v*` tag 推送即可自动发布，不再需要 token。配置值：
 
 - Provider: **GitHub Actions**
 - Owner: **halcyon6669**
@@ -88,7 +88,8 @@ npm trust github @halcyon6669/dsh-plugin-manager \
 版本记录：
 
 - `1.1.0`（旧包名 `dsh-offline-market`）：走 stage + approve 上线。registry 里残留占位版本 `0.0.0-stage`，但 `dist-tags.latest` 正常，不影响安装。
-- `1.2.0`（新包名 `@halcyon6669/dsh-plugin-manager`，显示名「DSH 插件管理」）：走 stage + approve 上线；当时 OIDC workflow 因 trusted publisher 未配置而 404 失败，之后已补配（见第 3 节），此后 tag 推送可直接自动发布。
-- `1.2.0` 之后：`npm trust github` 已完成配置，`permissions: createPackage + createStagedPackage`。
+- `1.2.0`（新包名 `@halcyon6669/dsh-plugin-manager`，显示名「DSH 插件管理」）：走 stage + approve 上线；当时 OIDC workflow 因 trusted publisher 未配置而 404 失败。
+- `1.2.1`：**首次完全走 GitHub Actions OIDC 自动发布**。推 `v1.2.1` tag 后流水线 `npm publish` 成功，registry 带回 SLSA provenance（`predicateType: https://slsa.dev/provenance/v1`）。至此自动发布链路已验证可用，日常发版只需 bump 版本 + 推 tag。
+- 旧包 `dsh-offline-market` 的残留暂存记录已清空（`npm stage list` 返回 `[]`）。
 
 安全提醒：调试期间在对话里出现过若干 npm token（`npm_ceUz...` / `npm_hgNd...` / `npm_TMEn...` / `npm_aefE...` / `npm_baFf...` / `npm_l2Xg...`），trusted publisher 已配好后这些都不再需要，应全部 revoke，并确认 `~/.npmrc` 只剩必要项。
