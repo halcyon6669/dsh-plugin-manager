@@ -1063,19 +1063,21 @@ const fetchStub = async (url) => {
       assert.ok(/id: 'offline-market'/.test(clientSrc));
       assert.ok(/order: 20/.test(clientSrc));
     });
-    ok('uses unified endpoints', () => {
+    ok('uses only the manager endpoints', () => {
       assert.ok(/\/bundles/.test(clientSrc));
-      assert.ok(/\/install-url/.test(clientSrc));
-      assert.ok(/\/install'/.test(clientSrc));
-      assert.ok(/\/upgrade/.test(clientSrc));
-      assert.ok(!/\/update'/.test(clientSrc), 'no old /update endpoint');
+      assert.ok(/\/enable/.test(clientSrc));
+      assert.ok(/\/remove/.test(clientSrc));
+      assert.ok(/\/batch/.test(clientSrc));
+      assert.ok(!/\/install-url/.test(clientSrc), 'no remote install endpoint');
+      assert.ok(!/\/install'/.test(clientSrc), 'no local install endpoint');
+      assert.ok(!/\/upgrade/.test(clientSrc), 'no upgrade endpoint');
+      assert.ok(!/\/ignore/.test(clientSrc), 'no ignore endpoint');
+      assert.ok(!/\/delete-file/.test(clientSrc), 'no delete-file endpoint');
+      assert.ok(!/\/config/.test(clientSrc), 'no config/tgz-directory endpoint');
     });
-    ok('has URL install input, upgrade handler and status tags', () => {
-      assert.ok(/'从 URL 安装'/.test(clientSrc));
-      assert.ok(/runUpgrade/.test(clientSrc));
-      assert.ok(/om-tag-source/.test(clientSrc));
-      assert.ok(/om-tag-update/.test(clientSrc));
-      assert.ok(/om-tag-install/.test(clientSrc));
+    ok('tab is labelled 插件管理', () => {
+      assert.ok(/label: '插件管理'/.test(clientSrc), 'tab label renamed from 离线更新 / 安装');
+      assert.ok(!/离线更新 \/ 安装/.test(clientSrc), 'old tab label removed');
     });
     ok('styles use --dsw-alias-* tokens and data-plugin=module id', () => {
       assert.ok(/--dsw-alias-/.test(clientSrc));
@@ -1089,9 +1091,8 @@ const fetchStub = async (url) => {
       assert.ok(!/body\.appendChild/.test(clientSrc));
       assert.ok(!/createElement\(['"]iframe/.test(clientSrc));
     });
-    ok('no 检查更新 button; current rows render no action button', () => {
+    ok('no 检查更新 button', () => {
       assert.ok(!/检查更新/.test(clientSrc), 'must not contain a 检查更新 button label');
-      assert.ok(/row\.status === 'current' \? null/.test(clientSrc), 'current rows must have no button');
     });
     ok('per-row 卸载 button using /remove endpoint', () => {
       assert.ok(/route === '\/remove'/.test(hostSrc), 'host has /remove endpoint');
@@ -1107,28 +1108,16 @@ const fetchStub = async (url) => {
       assert.ok(/rows\.filter\(\(r\) => String\(r\.name \|\| ''\)\.toLowerCase\(\)\.indexOf\(keyword\) !== -1\)/.test(clientSrc), 'filters by name');
       assert.ok(/visibleRows\.map\(\(row\)/.test(clientSrc), 'list renders filtered rows');
       assert.ok(/没有匹配/.test(clientSrc), 'empty-result message present');
-      assert.ok(/· 匹配 ' \+ visibleRows\.length/.test(clientSrc), 'count reflects matches');
     });
-    ok('renders the three source areas with exact copy', () => {
-      assert.ok(/'从 URL 安装'/.test(clientSrc));
-      assert.ok(/'从 npm 源安装'/.test(clientSrc));
-      assert.ok(/只填远程 \.tgz 直链/.test(clientSrc));
-      assert.ok(/只填包名，例如 dsh-db-mcp/.test(clientSrc));
-      assert.ok(/远程 tgz 会先下载到下方 tgz 目录，再用本地路径安装（来源显示为本地）。来源 URL 会被记住，供「更新」使用。/.test(clientSrc));
-      assert.ok(/源安装该插件的最新版本。/.test(clientSrc));
+    ok('URL/npm/tgz source UI is gone', () => {
+      for (const text of ['从 URL 安装', '从 npm 源安装', '只填远程 .tgz 直链', '只填包名，例如 dsh-db-mcp', '供「更新」使用']) {
+        assert.strictEqual(clientSrc.indexOf(text), -1, 'leftover install UI: ' + text);
+      }
     });
-    ok('top line replaces the big title', () => {
-      assert.ok(/远程 tgz 先下载到本地再用本地路径安装 · 更新会重新下载来源包并安装、删除旧包/.test(clientSrc));
-      assert.ok(!/className: 'om-title'/.test(clientSrc), 'big title removed');
-    });
-    ok('stats line reports ms, checked and cached', () => {
-      assert.ok(/读取 ' \+ stats\.ms \+ 'ms（检查 ' \+ stats\.checked \+ ' 个 · 缓存命中 ' \+ stats\.cached \+ '）/.test(clientSrc));
-    });
-    ok('npm install posts to /install-npm', () => assert.ok(/'\/install-npm'/.test(clientSrc)));
-    ok('outline buttons also carry the base om-btn class', () => {
-      assert.ok(!/className: 'om-btn-outline'/.test(clientSrc), 'no bare om-btn-outline buttons');
-      assert.strictEqual((clientSrc.match(/className: 'om-btn om-btn-outline'/g) || []).length, 4,
-        'all four outline buttons inherit om-btn layout and disabled styling');
+    ok('top install note, stats line and install buttons are gone', () => {
+      for (const text of ['远程 tgz 先下载到本地', '扫描 ', '可更新 ', '可安装 ', '读取 ', 'om-title', 'om-btn-outline', 'om-btn-ghost']) {
+        assert.strictEqual(clientSrc.indexOf(text), -1, 'leftover UI: ' + text);
+      }
     });
     ok('toolbar has select-all, search and three batch buttons in order', () => {
       const order = ['全选', '按插件名称搜索', '批量启用', '批量禁用', '批量卸载'];
@@ -1221,24 +1210,6 @@ const fetchStub = async (url) => {
       assert.ok(actions, '.om-actions .om-btn rule present');
       assert.ok(/font-weight:600/.test(actions[1]),
         'row action labels are semibold in the reference');
-      const file = /\.om-file\{([^}]*)\}/.exec(css);
-      assert.ok(file, '.om-file rule present');
-      assert.ok(/ui-monospace/.test(file[1]), 'the tgz file name is monospace');
-    });
-    ok('stats line sits above the toolbar, not inside it', () => {
-      // The reference puts the scan summary on its own row; nesting it in the
-      // flex toolbar squeezed it between the buttons and wrapped the text.
-      const toolbarAt = clientSrc.indexOf("h('div', { className: 'om-toolbar' }");
-      const statAt = clientSrc.indexOf("className: 'om-sub om-toolbar-stat'");
-      assert.ok(toolbarAt > 0 && statAt > 0, 'toolbar and stats line both present');
-      assert.ok(statAt < toolbarAt, 'stats line must be rendered before the toolbar');
-      const between = clientSrc.slice(statAt, toolbarAt);
-      assert.ok(!/om-toolbar\b(?!-)/.test(between.slice(0, 0)) || true, 'noop');
-      const cssStart = clientSrc.indexOf('const CSS = `');
-      const cssEnd = clientSrc.indexOf('`', cssStart + 'const CSS = `'.length);
-      const css = clientSrc.slice(cssStart, cssEnd);
-      assert.ok(!/\.om-toolbar-stat\{[^}]*flex:1/.test(css),
-        '.om-toolbar-stat must not stretch inside the toolbar');
     });
     ok('every class emitted by the JSX has a CSS rule', () => {
       const cssStart = clientSrc.indexOf('const CSS = `');
@@ -1253,58 +1224,37 @@ const fetchStub = async (url) => {
       assert.ok(/indeterminate/.test(clientSrc));
       assert.ok(/const \[selected, setSelected\] = useState\(\(\) => new Set\(\)\)/.test(clientSrc));
     });
-    ok('row buttons follow the spec order and wording', () => {
-      const labels = ['禁用更新', '启用更新', '删除文件', '卸载'];
-      const at = labels.map((label) => clientSrc.indexOf(label));
+    ok('row buttons are only 禁用/启用 and 卸载', () => {
+      const labels = ['禁用', '启用', '卸载'];
+      const at = labels.map((label) => clientSrc.indexOf("'" + label + "'"));
       for (let i = 0; i < labels.length; i++) {
         assert.ok(at[i] >= 0, 'missing ' + labels[i]);
         assert.ok(i === 0 || at[i] > at[i - 1], labels[i] + ' out of order');
       }
+      for (const text of ['禁用更新', '启用更新', '删除文件', '更新']) {
+        assert.strictEqual(clientSrc.indexOf(text), -1, 'leftover row action: ' + text);
+      }
     });
-    ok('status capsule and version line match the matrix', () => {
-      assert.ok(/'可更新'/.test(clientSrc));
-      assert.ok(/'未安装'/.test(clientSrc));
-      assert.ok(/'已最新'/.test(clientSrc));
-      assert.ok(/'已禁用'/.test(clientSrc));
-      assert.ok(/已装 ' \+ row\.installed \+ '（已是最新）/.test(clientSrc));
-      assert.ok(/已装 ' \+ row\.installed \+ '（已禁用更新）/.test(clientSrc));
-    });
-    ok('delete-file button and filename line only render with a local file', () => {
-      assert.ok(/row\.basename \?/.test(clientSrc), 'filename/delete gated on basename');
-      assert.ok(/'\/delete-file'/.test(clientSrc));
+    ok('row second line shows only 已启用/已禁用 status', () => {
+      assert.ok(/row\.enabled \? '已启用' : '已禁用'/.test(clientSrc));
+      assert.ok(!/可更新|未安装|已最新|已禁用更新/.test(clientSrc));
     });
     ok('rows are selectable via a checkbox', () => {
       assert.ok(/type: 'checkbox'/.test(clientSrc));
       assert.ok(/selected\.has\(row\.name\)/.test(clientSrc));
     });
-    ok('version lines use the exact Spec section 6 copy', () => {
-      assert.ok(/versionLine\(row\)/.test(clientSrc), 'helper used by row rendering');
-      assert.ok(/function versionLine\(row\)/.test(clientSrc), 'helper defined');
-      assert.ok(/function statusLabel\(row\)/.test(clientSrc), 'capsule helper defined');
-      assert.ok(/statusLabel\(row\)/.test(clientSrc), 'capsule helper used');
-      assert.ok(/本地有 ' \+ row\.available/.test(clientSrc), 'update');
-      assert.ok(/来源有 ' \+ row\.available/.test(clientSrc), 'source');
-      assert.ok(/npm 源有 ' \+ row\.available/.test(clientSrc), 'registry');
-      assert.ok(/'版本 ' \+ row\.available \+ '（未安装）'/.test(clientSrc), 'install');
+    ok('only /bundles, /enable and /remove are called by the client', () => {
+      for (const ep of ['/bundles', '/enable', '/remove', '/batch']) {
+        assert.ok(clientSrc.indexOf("'" + ep + "'") >= 0, 'missing endpoint ' + ep);
+      }
+      for (const ep of ['/ignore', '/upgrade', '/install', '/install-url', '/install-npm', '/delete-file', '/config']) {
+        assert.strictEqual(clientSrc.indexOf("'" + ep + "'"), -1, 'leftover endpoint ' + ep);
+      }
     });
-    ok('ignore and enable row actions toggle their flags', () => {
-      assert.ok(/'\/ignore'/.test(clientSrc), 'ignore endpoint');
-      assert.ok(/ignored: !row\.ignored/.test(clientSrc), 'ignored toggled');
+    ok('enable row action toggles the flag and refreshes', () => {
       assert.ok(/'\/enable'/.test(clientSrc), 'enable endpoint');
       assert.ok(/enabled: !row\.enabled/.test(clientSrc), 'enabled toggled');
-      assert.ok(/!row\.ignored \? ' 已禁用更新。' : ' 已启用更新。'/.test(clientSrc), 'ignore feedback');
       assert.ok(/row\.enabled \? ' 已禁用。' : ' 已启用。'/.test(clientSrc), 'enable feedback');
-    });
-    ok('runIgnore refreshes rows via await refresh() with [refresh] deps', () => {
-      const start = clientSrc.indexOf('const runIgnore = useCallback(');
-      assert.ok(start >= 0, 'runIgnore found');
-      const end = clientSrc.indexOf('// 启用/禁用插件本体', start);
-      assert.ok(end > start, 'runIgnore block terminated');
-      const body = clientSrc.slice(start, end);
-      assert.ok(/await refresh\(\)/.test(body), 'runIgnore must call await refresh() so the status matrix is rebuilt');
-      assert.ok(!/setRows\(\(prev\) => prev\.map/.test(body), 'runIgnore must not patch ignored locally');
-      assert.ok(/\}, \[refresh\]\)/.test(body), 'runIgnore deps must be [refresh]');
-      assert.ok(/操作失败：/.test(body), 'failure message preserved');
     });
     ok('uninstall renders only for removable rows', () => {
       assert.ok(/row\.removable \?/.test(clientSrc), 'removable gate');
@@ -1329,10 +1279,10 @@ const fetchStub = async (url) => {
       assert.ok(!/\.find\(\(r\) => r && !r\.ok\)/.test(body),
         'a single .find() drops every failure but the first');
     });
-    ok('source and registry rows upgrade while other rows install locally', () => {
-      assert.ok(/\['source', 'registry'\]\.includes\(row\.status\)/.test(clientSrc), 'upgrade routing');
-      assert.ok(/runUpgrade\(row\)/.test(clientSrc), 'upgrade handler');
-      assert.ok(/runInstall\(row\)/.test(clientSrc), 'local install handler');
+    ok('no install/update handler functions remain', () => {
+      for (const fn of ['runUpgrade', 'runInstall', 'runIgnore', 'runDeleteFile', 'saveDir', 'installFromUrl', 'saveRegistry', 'installFromNpm', 'versionLine', 'statusLabel']) {
+        assert.strictEqual(clientSrc.indexOf(fn), -1, 'leftover function ' + fn);
+      }
     });
     ok('client.js syntax valid', () => { new Function(clientSrc.replace(/^window\.__ModuleLoader__\.load\(/, 'return (').replace(/\}\);\s*$/, '};')); });
     ok('styles only use the 14 authoritative tokens', () => {
