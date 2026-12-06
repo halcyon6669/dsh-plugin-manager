@@ -90,6 +90,7 @@ npm trust github @halcyon6669/dsh-plugin-manager \
 - `1.1.0`（旧包名 `dsh-offline-market`）：走 stage + approve 上线。registry 里残留占位版本 `0.0.0-stage`，但 `dist-tags.latest` 正常，不影响安装。
 - `1.2.0`（新包名 `@halcyon6669/dsh-plugin-manager`，显示名「DSH 插件管理」）：走 stage + approve 上线；当时 OIDC workflow 因 trusted publisher 未配置而 404 失败。
 - `1.2.1`：**首次完全走 GitHub Actions OIDC 自动发布**。推 `v1.2.1` tag 后流水线 `npm publish` 成功，registry 带回 SLSA provenance（`predicateType: https://slsa.dev/provenance/v1`）。至此自动发布链路已验证可用，日常发版只需 bump 版本 + 推 tag。
+- `1.2.2`：修 `1.2.1` 的致命回归——`client.js` 注册的模块 id 仍是改名前的 `dsh-offline-market`，而加载器按**包名**索引 client 图节点，导致 bundle 被执行两次并抛 `client-modules: duplicate factory registration`，标签页完全不出现。模块 id 与 `TAG_ID` 改回包名，并加两条守护测试（`client.js`、`cordis.patch.yml` 的名字必须等于 `package.json` name）。
 - 旧包 `dsh-offline-market` 的残留暂存记录已清空（`npm stage list` 返回 `[]`）。
 
 安全提醒：调试期间在对话里出现过若干 npm access token（含绕过 2FA 的 write token），trusted publisher 配好后这些都不再需要，应全部 revoke，并确认 `~/.npmrc` 只剩必要项。
