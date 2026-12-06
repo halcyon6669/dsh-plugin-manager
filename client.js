@@ -1,11 +1,14 @@
+// The loader keys client graph rows by package name, so this id must stay
+// identical to package.json "name" — a mismatch re-executes the bundle and
+// fails with "duplicate factory registration" instead of loading.
 window.__ModuleLoader__.load({
-  id: 'dsh-offline-market',
+  id: '@halcyon6669/dsh-plugin-manager',
   factory: function (require) {
     const React = require('react')
     const h = React.createElement
     const { useState, useEffect, useCallback, useRef } = React
 
-    const TAG_ID = 'dsh-offline-market'
+    const TAG_ID = '@halcyon6669/dsh-plugin-manager'
     const API = '/plugins/offline-market/api'
 
     const CSS = `

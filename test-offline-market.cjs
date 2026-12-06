@@ -13,6 +13,7 @@ const DIR = fs.existsSync(path.join(__dirname, 'index.js'))
   : path.join(__dirname, 'dsh-offline-market');
 const hostSrc = fs.readFileSync(path.join(DIR, 'index.js'), 'utf8');
 const clientSrc = fs.readFileSync(path.join(DIR, 'client.js'), 'utf8');
+const pkg = JSON.parse(fs.readFileSync(path.join(DIR, 'package.json'), 'utf8'));
 
 let passed = 0, failed = 0;
 function ok(name, fn) {
@@ -1071,7 +1072,20 @@ const fetchStub = async (url) => {
     console.log('\nClient half:');
     ok('client.js loads as a module', () => {
       assert.ok(/window\.__ModuleLoader__\.load/.test(clientSrc));
-      assert.ok(/id: 'dsh-offline-market'/.test(clientSrc));
+    });
+    // The loader keys graph rows by package name, so a mismatch between the
+    // registered id and package.json makes the bundle re-execute and fail with
+    // "duplicate factory registration" instead of registering.
+    ok('client module id matches the package name', () => {
+      const declared = clientSrc.match(/window\.__ModuleLoader__\.load\(\{\s*id: '([^']+)'/);
+      assert.ok(declared, 'client.js declares a module id');
+      assert.strictEqual(declared[1], pkg.name, 'module id must equal package.json name');
+    });
+    ok('bundle patch entry name matches the package name', () => {
+      const patchSrc = fs.readFileSync(path.join(DIR, 'cordis.patch.yml'), 'utf8');
+      const names = [...patchSrc.matchAll(/^\s*name:\s*'?([^'\n]+)'?\s*$/gm)].map((m) => m[1].trim());
+      assert.ok(names.length > 0, 'patch declares at least one name');
+      assert.deepStrictEqual(names, [pkg.name], 'every patch entry name must equal package.json name');
     });
     ok('injects only slots', () => assert.ok(/inject: \['slots'\]/.test(clientSrc)));
     ok('registers plugins.tab with own id and order', () => {
